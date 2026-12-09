@@ -1,0 +1,461 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Pillar 3: Reusable Hardened Global Helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isAdmin() {
+      return isEmailVerified() && (
+        request.auth.token.email == 'pedroalenzinho@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isVerifiedCourier() {
+      return isEmailVerified() &&
+        exists(/databases/$(database)/documents/couriers/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/couriers/$(request.auth.uid)).data.isVerified == true;
+    }
+
+    function isVerifiedCourierForVehicle(requiredVehicle) {
+      return isVerifiedCourier() &&
+        get(/databases/$(database)/documents/couriers/$(request.auth.uid)).data.vehicleType == requiredVehicle;
+    }
+
+    // Validation Blueprints (synchronized verbatim with firebase-blueprint.json)
+    function isValidGeoLocation(loc) {
+      return loc is map &&
+        loc.keys().hasAll(['geopoint', 'geohash']) &&
+        loc.keys().hasOnly(['geopoint', 'geohash']) &&
+        loc.geopoint is latlng &&
+        loc.geohash is string &&
+        loc.geohash.size() >= 1 &&
+        loc.geohash.size() <= 16;
+    }
+
+    function isValidPickup(p) {
+      return p is map &&
+        p.keys().hasAll(['address', 'geopoint', 'geohash']) &&
+        p.keys().hasOnly(['address', 'geopoint', 'geohash']) &&
+        p.address is string &&
+        p.address.size() >= 2 &&
+        p.address.size() <= 240 &&
+        p.geopoint is latlng &&
+        p.geohash is string &&
+        p.geohash.size() >= 1 &&
+        p.geohash.size() <= 16;
+    }
+
+    function isValidDropoff(d) {
+      return d is map &&
+        d.keys().hasAll(['address', 'geopoint']) &&
+        d.keys().hasOnly(['address', 'geopoint']) &&
+        d.address is string &&
+        d.address.size() >= 2 &&
+        d.address.size() <= 240 &&
+        d.geopoint is latlng;
+    }
+
+    function isValidUser(data, userId) {
+      return data.keys().hasAll(['uid', 'role', 'fullName', 'phone', 'email', 'walletBalance', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'role', 'fullName', 'phone', 'email', 'walletBalance', 'fcmToken', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.uid == userId &&
+        data.role in ['customer', 'courier', 'admin'] &&
+        data.fullName is string &&
+        data.fullName.size() >= 2 &&
+        data.fullName.size() <= 100 &&
+        data.phone is string &&
+        data.phone.size() <= 24 &&
+        data.phone.matches('^(\\+?[0-9\\s\\-()]{0,24})$') &&
+        data.email is string &&
+        data.email.size() >= 3 &&
+        data.email.size() <= 160 &&
+        data.walletBalance is number &&
+        data.walletBalance >= 0 &&
+        data.walletBalance <= 10000000 &&
+        (!('fcmToken' in data) || data.fcmToken == null || (data.fcmToken is string && data.fcmToken.size() <= 256)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDocUrl(val) {
+      return val is string && val.size() <= 1024;
+    }
+
+    function isValidCourierDocuments(docs) {
+      return docs is map &&
+        docs.keys().hasAll([
+          'driverLicenseUrl', 'vehicleRegistrationUrl',
+          'criminalRecordUrl', 'commercialCertificateUrl'
+        ]) &&
+        docs.keys().hasOnly([
+          'driverLicenseUrl', 'vehicleRegistrationUrl',
+          'criminalRecordUrl', 'commercialCertificateUrl'
+        ]) &&
+        isValidDocUrl(docs.driverLicenseUrl) &&
+        isValidDocUrl(docs.vehicleRegistrationUrl) &&
+        isValidDocUrl(docs.criminalRecordUrl) &&
+        isValidDocUrl(docs.commercialCertificateUrl);
+    }
+
+    function isValidCourier(data, courierId) {
+      return data.keys().hasAll([
+          'uid', 'fullName', 'phone', 'vehicleType', 'plateNumber', 'licenseClass',
+          'documentRef', 'isOnline', 'isVerified', 'verificationStatus',
+          'rejectionReason', 'documents', 'location', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'fullName', 'phone', 'vehicleType', 'plateNumber', 'licenseClass',
+          'documentRef', 'isOnline', 'isVerified', 'verificationStatus',
+          'rejectionReason', 'adminNotice', 'documents', 'location', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.uid == courierId &&
+        data.fullName is string &&
+        data.fullName.size() >= 2 &&
+        data.fullName.size() <= 100 &&
+        data.phone is string &&
+        data.phone.size() <= 24 &&
+        data.phone.matches('^(\\+?[0-9\\s\\-()]{0,24})$') &&
+        data.vehicleType in ['moto', 'panel_van'] &&
+        data.plateNumber is string &&
+        data.plateNumber.size() >= 4 &&
+        data.plateNumber.size() <= 20 &&
+        data.plateNumber.matches('^[A-Z0-9\\s\\-]+$') &&
+        data.licenseClass is string &&
+        data.licenseClass.size() >= 1 &&
+        data.licenseClass.size() <= 32 &&
+        data.documentRef is string &&
+        data.documentRef.size() >= 2 &&
+        data.documentRef.size() <= 80 &&
+        data.isOnline is bool &&
+        data.isVerified is bool &&
+        data.verificationStatus in ['pending', 'under_review', 'approved', 'rejected'] &&
+        data.rejectionReason is string &&
+        data.rejectionReason.size() <= 300 &&
+        (!('adminNotice' in data) || (data.adminNotice is string && data.adminNotice.size() <= 240)) &&
+        isValidCourierDocuments(data.documents) &&
+        isValidGeoLocation(data.location) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidOrder(data, orderId) {
+      return data.keys().hasAll([
+          'orderId', 'customerId', 'customerName', 'courierId', 'courierName',
+          'courierPlate', 'packageType', 'packageNote', 'requiredVehicle',
+          'pickup', 'dropoff', 'courierLocation', 'distanceKm', 'durationMin',
+          'price', 'commission', 'courierEarning', 'status', 'deliveryPin',
+          'createdAt', 'acceptedAt', 'pickedUpAt', 'deliveredAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'orderId', 'customerId', 'customerName', 'courierId', 'courierName',
+          'courierPlate', 'packageType', 'packageNote', 'requiredVehicle',
+          'pickup', 'dropoff', 'courierLocation', 'distanceKm', 'durationMin',
+          'price', 'commission', 'courierEarning', 'status', 'deliveryPin',
+          'createdAt', 'acceptedAt', 'pickedUpAt', 'deliveredAt', 'updatedAt'
+        ]) &&
+        isValidId(data.orderId) &&
+        data.orderId == orderId &&
+        isValidId(data.customerId) &&
+        data.customerName is string &&
+        data.customerName.size() >= 2 &&
+        data.customerName.size() <= 100 &&
+        (data.courierId == null || isValidId(data.courierId)) &&
+        (data.courierName == null || (data.courierName is string && data.courierName.size() >= 2 && data.courierName.size() <= 100)) &&
+        (data.courierPlate == null || (data.courierPlate is string && data.courierPlate.size() >= 4 && data.courierPlate.size() <= 20)) &&
+        data.packageType in ['envelope', 'small_box', 'pallet'] &&
+        data.packageNote is string &&
+        data.packageNote.size() <= 240 &&
+        data.requiredVehicle in ['moto', 'panel_van'] &&
+        isValidPickup(data.pickup) &&
+        isValidDropoff(data.dropoff) &&
+        (data.courierLocation == null || isValidGeoLocation(data.courierLocation)) &&
+        data.distanceKm is number &&
+        data.distanceKm > 0 &&
+        data.distanceKm <= 500 &&
+        data.durationMin is number &&
+        data.durationMin > 0 &&
+        data.durationMin <= 1440 &&
+        data.price is number &&
+        data.price > 0 &&
+        data.price <= 100000 &&
+        data.commission is number &&
+        data.commission >= 0 &&
+        data.commission <= data.price &&
+        data.courierEarning is number &&
+        data.courierEarning >= 0 &&
+        data.courierEarning <= data.price &&
+        data.status in ['searching', 'accepted', 'picked_up', 'delivered', 'cancelled'] &&
+        data.deliveryPin is string &&
+        data.deliveryPin.size() == 4 &&
+        data.deliveryPin.matches('^[0-9]{4}$') &&
+        data.createdAt is timestamp &&
+        (data.acceptedAt == null || data.acceptedAt is timestamp) &&
+        (data.pickedUpAt == null || data.pickedUpAt is timestamp) &&
+        (data.deliveredAt == null || data.deliveredAt is timestamp) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdmin(data, adminId) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'createdAt']) &&
+        isValidId(data.uid) &&
+        data.uid == adminId &&
+        data.email is string &&
+        data.email.size() >= 3 &&
+        data.email.size() <= 160 &&
+        data.createdAt is timestamp;
+    }
+
+    // Collection: /users/{userId} (Strict PII Isolation)
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isSignedIn() && (isAdmin() || resource.data.uid == request.auth.uid);
+
+      allow create: if isEmailVerified() &&
+        isValidId(userId) &&
+        isValidUser(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            isOwner(userId) &&
+            incoming().role in ['customer', 'courier'] &&
+            incoming().walletBalance == 0
+          )
+        );
+
+      allow update: if isEmailVerified() &&
+        isValidId(userId) &&
+        isValidUser(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            // Action: Owner profile & non-admin role toggle (customer <-> courier)
+            isOwner(userId) &&
+            incoming().role in ['customer', 'courier'] &&
+            incoming().walletBalance == existing().walletBalance &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'role', 'fcmToken', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // Collection: /couriers/{courierId}
+    match /couriers/{courierId} {
+      allow get: if isSignedIn() && isValidId(courierId) && (isOwner(courierId) || isAdmin());
+      allow list: if isSignedIn() && (isAdmin() || resource.data.uid == request.auth.uid);
+
+      allow create: if isEmailVerified() &&
+        isValidId(courierId) &&
+        isValidCourier(incoming(), courierId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            isOwner(courierId) &&
+            incoming().isVerified == false &&
+            incoming().verificationStatus == 'pending' &&
+            incoming().rejectionReason == ''
+          )
+        );
+
+      allow update: if isEmailVerified() &&
+        isValidId(courierId) &&
+        isValidCourier(incoming(), courierId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            // Action 1: Courier updates own live GPS location and online state only
+            isOwner(courierId) &&
+            incoming().isVerified == existing().isVerified &&
+            incoming().verificationStatus == existing().verificationStatus &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['location', 'isOnline', 'updatedAt'])
+          ) ||
+          (
+            // Action 2: Courier uploads KYC documents and submits for review (cannot self-approve)
+            isOwner(courierId) &&
+            incoming().isVerified == false &&
+            incoming().verificationStatus in ['pending', 'under_review'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'documents', 'verificationStatus', 'rejectionReason', 'phone', 'updatedAt'
+            ])
+          ) ||
+          (
+            // Action 3: Courier updates vehicle/document profile (resets verification)
+            isOwner(courierId) &&
+            incoming().isVerified == false &&
+            incoming().verificationStatus == 'pending' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'phone', 'vehicleType', 'plateNumber', 'licenseClass',
+              'documentRef', 'isVerified', 'verificationStatus', 'rejectionReason', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(courierId);
+    }
+
+    // Collection: /orders/{orderId}
+    match /orders/{orderId} {
+      allow get: if isSignedIn() && isValidId(orderId) && (
+        isAdmin() ||
+        existing().customerId == request.auth.uid ||
+        existing().courierId == request.auth.uid ||
+        (existing().status == 'searching' && existing().courierId == null && isVerifiedCourier())
+      );
+
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        resource.data.customerId == request.auth.uid ||
+        resource.data.courierId == request.auth.uid ||
+        (resource.data.status == 'searching' && resource.data.courierId == null && isVerifiedCourier())
+      );
+
+      allow create: if isEmailVerified() &&
+        isValidId(orderId) &&
+        isValidOrder(incoming(), orderId) &&
+        incoming().courierId == null &&
+        incoming().courierName == null &&
+        incoming().courierPlate == null &&
+        incoming().courierLocation == null &&
+        incoming().status == 'searching' &&
+        incoming().acceptedAt == null &&
+        incoming().pickedUpAt == null &&
+        incoming().deliveredAt == null &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            incoming().customerId == request.auth.uid &&
+            exists(/databases/$(database)/documents/users/$(request.auth.uid))
+          )
+        );
+
+      allow update: if isEmailVerified() &&
+        isValidId(orderId) &&
+        isValidOrder(incoming(), orderId) &&
+        incoming().orderId == existing().orderId &&
+        incoming().customerId == existing().customerId &&
+        incoming().customerName == existing().customerName &&
+        incoming().packageType == existing().packageType &&
+        incoming().packageNote == existing().packageNote &&
+        incoming().requiredVehicle == existing().requiredVehicle &&
+        incoming().pickup == existing().pickup &&
+        incoming().dropoff == existing().dropoff &&
+        incoming().distanceKm == existing().distanceKm &&
+        incoming().durationMin == existing().durationMin &&
+        incoming().price == existing().price &&
+        incoming().commission == existing().commission &&
+        incoming().courierEarning == existing().courierEarning &&
+        incoming().deliveryPin == existing().deliveryPin &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            // Terminal State Lock: delivered/cancelled orders are immutable for non-admins
+            existing().status != 'delivered' &&
+            existing().status != 'cancelled' &&
+            (
+              // Action 1: Verified Courier Accepts Order (Transaction Race-Lock + Vehicle Match)
+              (
+                existing().status == 'searching' &&
+                existing().courierId == null &&
+                incoming().status == 'accepted' &&
+                incoming().courierId == request.auth.uid &&
+                incoming().courierName is string &&
+                incoming().courierPlate is string &&
+                incoming().acceptedAt == request.time &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'courierId', 'courierName', 'courierPlate', 'courierLocation',
+                  'status', 'acceptedAt', 'updatedAt'
+                ]) &&
+                isVerifiedCourierForVehicle(existing().requiredVehicle)
+              ) ||
+              // Action 2: Assigned Courier Updates Live Location (50m throttled)
+              (
+                existing().courierId == request.auth.uid &&
+                (existing().status == 'accepted' || existing().status == 'picked_up') &&
+                incoming().courierLocation != null &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['courierLocation', 'updatedAt'])
+              ) ||
+              // Action 3: Assigned Courier Picks Up Package
+              (
+                existing().courierId == request.auth.uid &&
+                existing().status == 'accepted' &&
+                incoming().status == 'picked_up' &&
+                incoming().pickedUpAt == request.time &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'pickedUpAt', 'updatedAt'])
+              ) ||
+              // Action 4: Assigned Courier Completes Delivery
+              (
+                existing().courierId == request.auth.uid &&
+                existing().status == 'picked_up' &&
+                incoming().status == 'delivered' &&
+                incoming().deliveredAt == request.time &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'deliveredAt', 'updatedAt'])
+              ) ||
+              // Action 5: Customer Cancels Searching Order
+              (
+                existing().customerId == request.auth.uid &&
+                existing().status == 'searching' &&
+                incoming().status == 'cancelled' &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+              )
+            )
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(orderId);
+    }
+
+    // Collection: /admins/{adminId}
+    match /admins/{adminId} {
+      allow get: if isSignedIn() && isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(adminId) && isValidAdmin(incoming(), adminId) && incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(adminId) && isValidAdmin(incoming(), adminId) && incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(adminId);
+    }
+  }
+}

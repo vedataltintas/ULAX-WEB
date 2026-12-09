@@ -1,0 +1,31 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Global default-deny
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    function isEmailVerified() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isEmailVerified() && request.auth.token.email == 'pedroalenzinho@gmail.com';
+    }
+
+    // Courier KYC documents: strictly courier_docs/{uid}/{fileName}
+    // Couriers can only upload and read their own folder; Admin can read all folders.
+    match /courier_docs/{uid}/{fileName} {
+      allow read: if isEmailVerified() && (request.auth.uid == uid || isAdmin());
+      allow write: if isEmailVerified() &&
+        (request.auth.uid == uid || isAdmin()) &&
+        request.resource != null &&
+        request.resource.size <= 10 * 1024 * 1024 &&
+        (
+          request.resource.contentType.matches('image/.*') ||
+          request.resource.contentType == 'application/pdf'
+        );
+    }
+  }
+}
