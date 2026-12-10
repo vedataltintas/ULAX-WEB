@@ -11,6 +11,7 @@ import {
   CheckCircle2,
   Crosshair,
   FastForward,
+  Gavel,
   KeyRound,
   Loader2,
   MapPin,
@@ -22,6 +23,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useLanguage } from '../context/LanguageContext';
 import {
   COURIER_SEARCH_RADIUS_METERS,
   formatDurationMin,
@@ -41,6 +43,8 @@ import {
   registerOrUpdateCourierProfile,
   subscribeCourierAssignedOrders,
   subscribeNearbySearchingOrders,
+  subscribeOpenBiddingOrders,
+  syncCourierPresence,
   updateCourierOnlineAndLocation,
 } from '../services/firestoreService';
 import {
@@ -50,21 +54,30 @@ import {
 } from '../services/nativeService';
 import {
   getEffectiveVerificationStatus,
+  getPackageLabels,
+  getStatusMeta,
+  getVehicleLabels,
   OrderRecord,
-  PACKAGE_LABELS,
-  STATUS_META,
-  VEHICLE_LABELS,
   VehicleType,
 } from '../types/logistics';
+import { CourierAuctionsPanel } from './CourierAuctionsPanel';
 import { CourierKycView } from './CourierKycView';
 import { RoutePolylineLayer } from './RoutePolylineLayer';
 
 interface CourierPoolViewProps {
+  initialTab?: 'pool' | 'auctions';
   onGoToAdmin?: () => void;
 }
 
-export const CourierPoolView: React.FC<CourierPoolViewProps> = ({ onGoToAdmin }) => {
+export const CourierPoolView: React.FC<CourierPoolViewProps> = ({
+  initialTab = 'pool',
+  onGoToAdmin,
+}) => {
   const { firebaseUser, effectiveUid, userProfile, courierProfile, authReady, isAdmin } = useAuth();
+  const { lang, t } = useLanguage();
+  const packageLabels = getPackageLabels(lang);
+  const vehicleLabels = getVehicleLabels(lang);
+  const statusMeta = getStatusMeta(lang);
 
   // Registration form state
   const [vehicleType, setVehicleType] = useState<VehicleType>(
@@ -91,6 +104,12 @@ export const CourierPoolView: React.FC<CourierPoolViewProps> = ({ onGoToAdmin })
   const [lastRivalOrderId, setLastRivalOrderId] = useState<string | null>(null);
   const [pinInputs, setPinInputs] = useState<Record<string, string>>({});
   const [dismissedNoticeUid, setDismissedNoticeUid] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<'pool' | 'auctions'>(initialTab);
+  const [openAuctions, setOpenAuctions] = useState<OrderRecord[]>([]);
+
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
 
   const uid = effectiveUid;
   const courierLat = courierProfile?.location.geopoint.latitude ?? DEFAULT_ISTANBUL_CENTER.lat;
@@ -98,11 +117,26 @@ export const CourierPoolView: React.FC<CourierPoolViewProps> = ({ onGoToAdmin })
   const courierVerified = courierProfile?.isVerified ?? false;
   const courierVehicle = courierProfile?.vehicleType;
 
+  // Keep zero-PII proximity index synced for verified couriers
+  useEffect(() => {
+    if (!authReady || !courierProfile?.isVerified) return;
+    void syncCourierPresence(courierProfile);
+  }, [authReady, courierProfile?.uid, courierProfile?.isVerified, courierProfile?.isOnline]);
+
   // Subscribe to assigned orders
   useEffect(() => {
     if (!authReady || !uid || !courierProfile) return;
     return subscribeCourierAssignedOrders(uid, setAssignedOrders);
   }, [authReady, uid, courierProfile?.uid]);
+
+  // Subscribe to open bidding orders count & map markers for verified couriers
+  useEffect(() => {
+    if (!authReady || !uid || !courierVerified || !courierVehicle) {
+      setOpenAuctions([]);
+      return;
+    }
+    return subscribeOpenBiddingOrders(courierVehicle, setOpenAuctions);
+  }, [authReady, uid, courierVerified, courierVehicle]);
 
   // Subscribe to nearby searching orders ONLY when courier is verified (enforced by Firestore rules too!)
   useEffect(() => {
@@ -156,8 +190,8 @@ export const CourierPoolView: React.FC<CourierPoolViewProps> = ({ onGoToAdmin })
 
       await registerOrUpdateCourierProfile({
         uid,
-        fullName: userProfile?.fullName || firebaseUser?.displayName || 'Kurye',
-        phone: userProfile?.phone || '',
+        fullName: userProfile?.fullName || firebaseUser?.displayName || t.roleCourier,
+        phone: userProfile?.phone || userProfile?.phoneNumber || '',
         vehicleType,
         plateNumber,
         licenseClass,
@@ -167,7 +201,7 @@ export const CourierPoolView: React.FC<CourierPoolViewProps> = ({ onGoToAdmin })
         isAdminUser: isAdmin,
       });
     } catch (err) {
-      setRegError(err instanceof Error ? err.message : 'Kurye kaydı oluşturulamadı.');
+      setRegError(err instanceof Error ? err.message : t.courierRegError);
     } finally {
       setRegSubmitting(false);
     }
@@ -186,7 +220,7 @@ export const CourierPoolView: React.FC<CourierPoolViewProps> = ({ onGoToAdmin })
         activeOrderIds,
       });
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Mesai durumu güncellenemedi.');
+      setActionError(err instanceof Error ? err.message : t.onlineToggleErr);
     }
   };
 
@@ -206,20 +240,26 @@ export const CourierPoolView: React.FC<CourierPoolViewProps> = ({ onGoToAdmin })
         });
         if (!result.locationWritten) {
           setLocationNotice(
-            `Konum değişimi ${result.movedMeters} m (< ${MIN_GPS_UPDATE_METERS} m eşiği) — Firestore yazımı maliyet optimizasyonu için atlandı.`
+            lang === 'en'
+              ? `Location change ${result.movedMeters} m (< ${MIN_GPS_UPDATE_METERS} m threshold) — Firestore write skipped for cost optimization.`
+              : `Konum değişimi ${result.movedMeters} m (< ${MIN_GPS_UPDATE_METERS} m eşiği) — Firestore yazımı maliyet optimizasyonu için atlandı.`
           );
         } else {
           setLocationNotice(
-            `Konum ${result.movedMeters} m güncellendi${
-              activeOrderIds.length > 0 ? ' ve aktif siparişe canlı yansıtıldı.' : '.'
-            }`
+            lang === 'en'
+              ? `Location updated by ${result.movedMeters} m${
+                  activeOrderIds.length > 0 ? ' and synced live to active orders.' : '.'
+                }`
+              : `Konum ${result.movedMeters} m güncellendi${
+                  activeOrderIds.length > 0 ? ' ve aktif siparişe canlı yansıtıldı.' : '.'
+                }`
           );
         }
       } catch (err) {
-        setActionError(err instanceof Error ? err.message : 'Konum güncellenemedi.');
+        setActionError(err instanceof Error ? err.message : t.locationUpdateErr);
       }
     },
-    [courierProfile, activeOrderIds]
+    [courierProfile, activeOrderIds, lang, t.locationUpdateErr]
   );
 
   const handleMapClick = useCallback(
@@ -239,8 +279,8 @@ export const CourierPoolView: React.FC<CourierPoolViewProps> = ({ onGoToAdmin })
     } catch (err) {
       setActionError(
         err instanceof Error
-          ? `${err.message} "Haritada Konum Taşı" ile konumunuzu belirleyebilirsiniz.`
-          : 'GPS konumu alınamadı. "Haritada Konum Taşı" ile konumunuzu belirleyebilirsiniz.'
+          ? `${err.message} (${t.moveOnMapBtn})`
+          : t.gpsFallbackErr
       );
     }
   };
@@ -299,20 +339,21 @@ export const CourierPoolView: React.FC<CourierPoolViewProps> = ({ onGoToAdmin })
         if (activeOrder.status === 'picked_up') {
           targetLat = activeOrder.dropoff.geopoint.latitude;
           targetLng = activeOrder.dropoff.geopoint.longitude;
-          targetLabel = 'teslimat noktasına';
+          targetLabel = lang === 'en' ? 'delivery point' : 'teslimat noktasına';
         } else {
           targetLat = activeOrder.pickup.geopoint.latitude;
           targetLng = activeOrder.pickup.geopoint.longitude;
-          targetLabel = 'alım noktasına';
+          targetLabel = lang === 'en' ? 'pickup point' : 'alım noktasına';
         }
       } else if (nearbyOrders[0]) {
         targetLat = nearbyOrders[0].pickup.geopoint.latitude;
         targetLng = nearbyOrders[0].pickup.geopoint.longitude;
-        targetLabel = 'en yakın siparişin alım noktasına';
+        targetLabel =
+          lang === 'en' ? 'nearest order pickup' : 'en yakın siparişin alım noktasına';
       } else {
         targetLat = courierLat + 0.002;
         targetLng = courierLng + 0.002;
-        targetLabel = 'kuzeydoğu yönüne';
+        targetLabel = lang === 'en' ? 'northeast' : 'kuzeydoğu yönüne';
       }
 
       const step = advanceCoordinateTowardTarget(courierLat, courierLng, targetLat, targetLng, 200);
@@ -327,11 +368,15 @@ export const CourierPoolView: React.FC<CourierPoolViewProps> = ({ onGoToAdmin })
 
       setLocationNotice(
         step.remainingMeters === 0
-          ? `Kurye ${targetLabel} ulaştı (GeoHash güncellendi).`
+          ? lang === 'en'
+            ? `Courier reached ${targetLabel} (GeoHash updated).`
+            : `Kurye ${targetLabel} ulaştı (GeoHash güncellendi).`
+          : lang === 'en'
+          ? `Location advanced ${step.movedMeters} m toward ${targetLabel} · Remaining: ${step.remainingMeters} m.`
           : `Konum ${targetLabel} doğru ${step.movedMeters} m ilerletildi · Kalan mesafe: ${step.remainingMeters} m.`
       );
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Konum simülasyonu başarısız oldu.');
+      setActionError(err instanceof Error ? err.message : t.simFailErr);
     } finally {
       setSimBusy(false);
     }
@@ -345,9 +390,7 @@ export const CourierPoolView: React.FC<CourierPoolViewProps> = ({ onGoToAdmin })
     if (!courierProfile) return;
     const targetOrder = nearbyOrders[0];
     if (!targetOrder) {
-      setActionError(
-        'Rakip kurye testi için havuzda "searching" durumunda en az bir sipariş olmalıdır. Sol menüden Demo Senaryoyu Sıfırlayabilirsiniz.'
-      );
+      setActionError(t.rivalNeedOrderErr);
       return;
     }
 
@@ -367,13 +410,17 @@ export const CourierPoolView: React.FC<CourierPoolViewProps> = ({ onGoToAdmin })
       } catch (txErr) {
         const txMessage = txErr instanceof Error ? txErr.message : String(txErr);
         setActionError(
-          `Rakip Kurye (${rival.rivalName} · ${rival.rivalPlate}) #${targetOrder.orderId
-            .slice(0, 8)
-            .toUpperCase()} siparişini kaptı. Transaction Test Sonucu: "${txMessage}"`
+          lang === 'en'
+            ? `Rival Courier (${rival.rivalName} · ${rival.rivalPlate}) claimed #${targetOrder.orderId
+                .slice(0, 8)
+                .toUpperCase()}. Transaction Test Result: "${txMessage}"`
+            : `Rakip Kurye (${rival.rivalName} · ${rival.rivalPlate}) #${targetOrder.orderId
+                .slice(0, 8)
+                .toUpperCase()} siparişini kaptı. Transaction Test Sonucu: "${txMessage}"`
         );
       }
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Rakip kurye simülasyonu başarısız oldu.');
+      setActionError(err instanceof Error ? err.message : t.rivalFailErr);
     } finally {
       setSimBusy(false);
     }
@@ -387,10 +434,11 @@ export const CourierPoolView: React.FC<CourierPoolViewProps> = ({ onGoToAdmin })
     try {
       await acceptOrderWithTransaction(lastRivalOrderId, courierProfile);
     } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
       setActionError(
-        `Transaction Kilidi Doğrulandı (#${lastRivalOrderId.slice(0, 8).toUpperCase()}): "${
-          err instanceof Error ? err.message : String(err)
-        }"`
+        lang === 'en'
+          ? `Transaction Lock Verified (#${lastRivalOrderId.slice(0, 8).toUpperCase()}): "${msg}"`
+          : `Transaction Kilidi Doğrulandı (#${lastRivalOrderId.slice(0, 8).toUpperCase()}): "${msg}"`
       );
     } finally {
       setSimBusy(false);
@@ -404,9 +452,9 @@ export const CourierPoolView: React.FC<CourierPoolViewProps> = ({ onGoToAdmin })
     setActionSuccess(null);
     try {
       await acceptOrderWithTransaction(orderId, courierProfile);
-      setActionSuccess('Sipariş Firestore Transaction kilidi ile size atandı.');
+      setActionSuccess(t.orderAcceptedSuccess);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Sipariş kabul edilemedi.');
+      setActionError(err instanceof Error ? err.message : t.orderAcceptErr);
     } finally {
       setBusyOrderId(null);
     }
@@ -418,9 +466,9 @@ export const CourierPoolView: React.FC<CourierPoolViewProps> = ({ onGoToAdmin })
     setActionSuccess(null);
     try {
       await markOrderPickedUp(orderId);
-      setActionSuccess('Paket teslim alındı olarak işaretlendi.');
+      setActionSuccess(t.orderPickedUpSuccess);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Durum güncellenemedi.');
+      setActionError(err instanceof Error ? err.message : t.orderUpdateErr);
     } finally {
       setBusyOrderId(null);
     }
@@ -434,11 +482,13 @@ export const CourierPoolView: React.FC<CourierPoolViewProps> = ({ onGoToAdmin })
     try {
       await markOrderDelivered(order.orderId, enteredPin, order.deliveryPin);
       setActionSuccess(
-        `Teslimat PIN doğrulaması tamamlandı. ${formatTRY(order.courierEarning)} kazancınıza eklendi.`
+        lang === 'en'
+          ? `Delivery PIN verified. ${formatTRY(order.courierEarning, lang)} added to your earnings.`
+          : `Teslimat PIN doğrulaması tamamlandı. ${formatTRY(order.courierEarning, lang)} kazancınıza eklendi.`
       );
       setPinInputs((prev) => ({ ...prev, [order.orderId]: '' }));
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Teslimat tamamlanamadı.');
+      setActionError(err instanceof Error ? err.message : t.orderCompleteErr);
     } finally {
       setBusyOrderId(null);
     }
@@ -451,18 +501,16 @@ export const CourierPoolView: React.FC<CourierPoolViewProps> = ({ onGoToAdmin })
         <div className="bg-white border border-slate-200 rounded-xl p-6 lg:p-8 space-y-6">
           <div className="space-y-1.5">
             <h1 className="text-xl font-bold text-slate-900 tracking-tight">
-              Kurye Başvurusu ve Araç Kaydı
+              {t.courierRegTitle}
             </h1>
-            <p className="text-sm text-slate-500">
-              Kurye havuzuna katılmak için araç tipinizi, plakanızı ve ehliyet / P1-K1 belge
-              bilgilerinizi kaydedin. Onay sonrasında 5 km çevrenizdeki siparişler canlı olarak
-              ekranınıza düşecektir.
-            </p>
+            <p className="text-sm text-slate-500">{t.courierRegDesc}</p>
           </div>
 
           <form onSubmit={handleRegisterCourier} className="space-y-5">
             <div className="space-y-2">
-              <span className="text-xs font-semibold text-slate-700 block">Araç Tipi</span>
+              <span className="text-xs font-semibold text-slate-700 block">
+                {t.vehicleTypeLabel}
+              </span>
               <div className="grid grid-cols-2 gap-3">
                 {(['moto', 'panel_van'] as VehicleType[]).map((vt) => {
                   const active = vehicleType === vt;
@@ -484,10 +532,10 @@ export const CourierPoolView: React.FC<CourierPoolViewProps> = ({ onGoToAdmin })
                       <Icon className={`w-5 h-5 ${active ? 'text-blue-700' : 'text-slate-400'}`} />
                       <div>
                         <div className="text-sm font-semibold text-slate-900">
-                          {VEHICLE_LABELS[vt]}
+                          {vehicleLabels[vt]}
                         </div>
                         <div className="text-xs text-slate-500">
-                          {vt === 'moto' ? 'Zarf & Küçük Koli' : 'Palet & Ticari Yük'}
+                          {vt === 'moto' ? t.motoCargoDesc : t.vanCargoDesc}
                         </div>
                       </div>
                     </button>
@@ -499,7 +547,7 @@ export const CourierPoolView: React.FC<CourierPoolViewProps> = ({ onGoToAdmin })
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1.5">
                 <label htmlFor="plate" className="text-xs font-semibold text-slate-700 block">
-                  Araç Plakası
+                  {t.plateLabel}
                 </label>
                 <input
                   id="plate"
@@ -514,14 +562,14 @@ export const CourierPoolView: React.FC<CourierPoolViewProps> = ({ onGoToAdmin })
 
               <div className="space-y-1.5">
                 <label htmlFor="license" className="text-xs font-semibold text-slate-700 block">
-                  Ehliyet Sınıfı
+                  {t.licenseClassLabel}
                 </label>
                 <input
                   id="license"
                   required
                   value={licenseClass}
                   onChange={(e) => setLicenseClass(e.target.value)}
-                  placeholder="A2 veya B + SRC4"
+                  placeholder={t.licensePlaceholder}
                   maxLength={32}
                   className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-700/20 focus:border-blue-700"
                 />
@@ -530,14 +578,14 @@ export const CourierPoolView: React.FC<CourierPoolViewProps> = ({ onGoToAdmin })
 
             <div className="space-y-1.5">
               <label htmlFor="docref" className="text-xs font-semibold text-slate-700 block">
-                Ehliyet / Ruhsat / P1-K1 Belge Referans No
+                {t.docRefLabel}
               </label>
               <input
                 id="docref"
                 required
                 value={documentRef}
                 onChange={(e) => setDocumentRef(e.target.value)}
-                placeholder="Örn: P1-2026-160101"
+                placeholder={t.docRefPlaceholder}
                 maxLength={80}
                 className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-700/20 focus:border-blue-700"
               />
@@ -557,10 +605,10 @@ export const CourierPoolView: React.FC<CourierPoolViewProps> = ({ onGoToAdmin })
               {regSubmitting ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  Kaydediliyor...
+                  {t.saving}
                 </>
               ) : (
-                'Kurye Profilini Oluştur'
+                t.createCourierProfileBtn
               )}
             </button>
           </form>
@@ -594,7 +642,7 @@ export const CourierPoolView: React.FC<CourierPoolViewProps> = ({ onGoToAdmin })
             <div>
               <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
                 <ShieldCheck className="w-3.5 h-3.5" />
-                Onaylı Kurye · {VEHICLE_LABELS[courierProfile.vehicleType]}
+                {t.verifiedCourierBadge} · {vehicleLabels[courierProfile.vehicleType]}
               </div>
               <div className="text-base font-bold text-slate-900 mt-0.5">
                 {courierProfile.fullName}{' '}
@@ -614,7 +662,7 @@ export const CourierPoolView: React.FC<CourierPoolViewProps> = ({ onGoToAdmin })
               }`}
             >
               <Power className="w-3.5 h-3.5" />
-              {courierProfile.isOnline ? 'Çevrimiçi' : 'Çevrimdışı'}
+              {courierProfile.isOnline ? t.onlineStatus : t.offlineStatus}
             </button>
           </div>
 
@@ -626,7 +674,7 @@ export const CourierPoolView: React.FC<CourierPoolViewProps> = ({ onGoToAdmin })
               </div>
               <button
                 type="button"
-                aria-label="Bildirimi kapat"
+                aria-label={t.dismissNotice}
                 onClick={() => setDismissedNoticeUid(courierProfile.uid)}
                 className="text-emerald-700 hover:text-emerald-900 shrink-0"
               >
@@ -637,13 +685,13 @@ export const CourierPoolView: React.FC<CourierPoolViewProps> = ({ onGoToAdmin })
 
           <div className="grid grid-cols-2 gap-3 pt-3 border-t border-slate-100">
             <div>
-              <span className="text-[11px] text-slate-500 block">Teslimat Kazancı (%82)</span>
+              <span className="text-[11px] text-slate-500 block">{t.deliveryEarningsLabel}</span>
               <span className="text-base font-bold font-mono tabular-nums text-slate-900">
-                {formatTRY(deliveredEarnings)}
+                {formatTRY(deliveredEarnings, lang)}
               </span>
             </div>
             <div>
-              <span className="text-[11px] text-slate-500 block">Anlık GeoHash</span>
+              <span className="text-[11px] text-slate-500 block">{t.currentGeohashLabel}</span>
               <span className="text-sm font-mono text-slate-800">
                 {courierProfile.location.geohash}
               </span>
@@ -658,7 +706,7 @@ export const CourierPoolView: React.FC<CourierPoolViewProps> = ({ onGoToAdmin })
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
             >
               <Navigation className="w-3.5 h-3.5" />
-              GPS Konumu Al
+              {t.getGpsBtn}
             </button>
             <button
               type="button"
@@ -670,16 +718,14 @@ export const CourierPoolView: React.FC<CourierPoolViewProps> = ({ onGoToAdmin })
               }`}
             >
               <Crosshair className="w-3.5 h-3.5" />
-              {moveMode ? 'Haritaya Tıklayın...' : 'Haritada Konum Taşı'}
+              {moveMode ? t.clickOnMap : t.moveOnMapBtn}
             </button>
           </div>
 
           {/* Live Test Simulation Debug Toolbar */}
           {isAdmin && (
             <div className="pt-3 border-t border-slate-100 space-y-2">
-              <div className="text-[11px] font-semibold text-slate-500">
-                Canlı Test Simülasyonu
-              </div>
+              <div className="text-[11px] font-semibold text-slate-500">{t.liveSimTitle}</div>
               <div className="flex items-center gap-2 flex-wrap">
                 <button
                   type="button"
@@ -688,7 +734,7 @@ export const CourierPoolView: React.FC<CourierPoolViewProps> = ({ onGoToAdmin })
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-blue-800 bg-blue-50 hover:bg-blue-100 border border-blue-200 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap shrink-0"
                 >
                   <FastForward className="w-3.5 h-3.5" />
-                  Konumu İlerlet (+200m)
+                  {t.simAdvanceBtn}
                 </button>
                 <button
                   type="button"
@@ -697,7 +743,7 @@ export const CourierPoolView: React.FC<CourierPoolViewProps> = ({ onGoToAdmin })
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-200 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap shrink-0"
                 >
                   <Swords className="w-3.5 h-3.5" />
-                  Rakip Kurye İşi Kapsın
+                  {t.simRivalBtn}
                 </button>
               </div>
               {lastRivalOrderId && (
@@ -707,8 +753,7 @@ export const CourierPoolView: React.FC<CourierPoolViewProps> = ({ onGoToAdmin })
                   onClick={() => void handleRetryRivalTransaction()}
                   className="text-[11px] font-semibold text-slate-600 hover:text-slate-900 underline underline-offset-2"
                 >
-                  #{lastRivalOrderId.slice(0, 8).toUpperCase()} için Transaction çakışmasını tekrar
-                  test et
+                  #{lastRivalOrderId.slice(0, 8).toUpperCase()} {t.simRetryTxPrefix}
                 </button>
               )}
             </div>
@@ -733,13 +778,52 @@ export const CourierPoolView: React.FC<CourierPoolViewProps> = ({ onGoToAdmin })
               <span>{actionSuccess}</span>
             </div>
           )}
+
+          {/* Segmented Tab Bar: Order Pool vs Live Auctions */}
+          <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-lg">
+            <button
+              type="button"
+              onClick={() => setActiveTab('pool')}
+              className={`py-2 px-3 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                activeTab === 'pool'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              {t.courierTabPool} ({nearbyOrders.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('auctions')}
+              className={`py-2 px-3 text-xs font-semibold rounded-md transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap ${
+                activeTab === 'auctions'
+                  ? 'bg-blue-700 text-white shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Gavel className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                {t.courierTabAuctions} ({openAuctions.length})
+              </span>
+            </button>
+          </div>
         </div>
 
+        {/* Live Auctions Tab Content */}
+        {activeTab === 'auctions' ? (
+          <CourierAuctionsPanel
+            courier={courierProfile}
+            isAdmin={isAdmin}
+            onGoToActiveDeliveries={() => setActiveTab('pool')}
+            onOpenAuctionsChange={setOpenAuctions}
+          />
+        ) : (
+          <>
         {/* Active Assigned Deliveries */}
         {activeAssignedOrders.length > 0 && (
           <div className="p-5 border-b border-slate-200 bg-blue-50/40 space-y-4">
             <h2 className="text-xs font-bold text-slate-900">
-              Üzerinizdeki Aktif Görevler ({activeAssignedOrders.length})
+              {t.activeTasksTitle} ({activeAssignedOrders.length})
             </h2>
             {activeAssignedOrders.map((order) => {
               const busy = busyOrderId === order.orderId;
@@ -753,31 +837,33 @@ export const CourierPoolView: React.FC<CourierPoolViewProps> = ({ onGoToAdmin })
                       <div className="text-xs font-mono text-slate-500">
                         #{order.orderId.slice(0, 8).toUpperCase()} · {order.customerName}
                       </div>
-                      <div className={`text-sm font-bold ${STATUS_META[order.status].colorClass}`}>
-                        {STATUS_META[order.status].label}
+                      <div className={`text-sm font-bold ${statusMeta[order.status].colorClass}`}>
+                        {statusMeta[order.status].label}
                       </div>
                     </div>
                     <div className="text-right">
                       <div className="text-sm font-bold font-mono tabular-nums text-emerald-700">
-                        +{formatTRY(order.courierEarning)}
+                        +{formatTRY(order.courierEarning, lang)}
                       </div>
                       <div className="text-[11px] font-mono text-slate-500">
-                        {formatKm(order.distanceKm)}
+                        {formatKm(order.distanceKm, lang)}
                       </div>
                     </div>
                   </div>
 
                   <div className="space-y-1.5 text-xs">
                     <div>
-                      <span className="text-slate-400">Alım: </span>
+                      <span className="text-slate-400">{t.pickupShort} </span>
                       <span className="text-slate-800 font-medium">{order.pickup.address}</span>
                     </div>
                     <div>
-                      <span className="text-slate-400">Teslimat: </span>
+                      <span className="text-slate-400">{t.dropoffShort} </span>
                       <span className="text-slate-800 font-medium">{order.dropoff.address}</span>
                     </div>
                     {order.packageNote && (
-                      <div className="text-slate-600 italic">Not: {order.packageNote}</div>
+                      <div className="text-slate-600 italic">
+                        {t.noteShort} {order.packageNote}
+                      </div>
                     )}
                   </div>
 
@@ -788,7 +874,7 @@ export const CourierPoolView: React.FC<CourierPoolViewProps> = ({ onGoToAdmin })
                       onClick={() => void handlePickedUp(order.orderId)}
                       className="w-full py-2.5 px-3 bg-blue-700 hover:bg-blue-800 disabled:bg-slate-300 text-white text-xs font-semibold rounded-lg transition-colors"
                     >
-                      {busy ? 'Güncelleniyor...' : 'Paketi Teslim Aldım'}
+                      {busy ? t.updatingBtn : t.pickedUpBtn}
                     </button>
                   )}
 
@@ -796,7 +882,7 @@ export const CourierPoolView: React.FC<CourierPoolViewProps> = ({ onGoToAdmin })
                     <div className="space-y-2 pt-2 border-t border-slate-100">
                       <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
                         <KeyRound className="w-3.5 h-3.5 text-blue-700" />
-                        Alıcıdan 4 Haneli Teslimat PIN Kodunu Girin
+                        {t.enterPinPrompt}
                       </label>
                       <div className="flex gap-2">
                         <input
@@ -819,7 +905,7 @@ export const CourierPoolView: React.FC<CourierPoolViewProps> = ({ onGoToAdmin })
                           onClick={() => void handleCompleteDelivery(order)}
                           className="flex-1 py-2 px-3 bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-300 text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
                         >
-                          {busy ? 'Onaylanıyor...' : 'Teslimatı Tamamla'}
+                          {busy ? t.confirmingBtn : t.completeDeliveryBtn}
                         </button>
                       </div>
                     </div>
@@ -835,10 +921,10 @@ export const CourierPoolView: React.FC<CourierPoolViewProps> = ({ onGoToAdmin })
           <div className="flex items-center justify-between gap-2">
             <div>
               <h2 className="text-xs font-bold text-slate-900">
-                Yakındaki Sipariş Havuzu ({nearbyOrders.length})
+                {t.nearbyPoolTitle} ({nearbyOrders.length})
               </h2>
               <p className="text-[11px] text-slate-500">
-                GeoHash yarıçap filtresi · {VEHICLE_LABELS[courierProfile.vehicleType]}
+                {t.geohashFilterLabel} · {vehicleLabels[courierProfile.vehicleType]}
               </p>
             </div>
             <div className="flex items-center gap-1 p-0.5 bg-slate-100 rounded-lg">
@@ -861,18 +947,14 @@ export const CourierPoolView: React.FC<CourierPoolViewProps> = ({ onGoToAdmin })
 
           {!courierProfile.isOnline ? (
             <div className="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-lg p-4">
-              Yeni siparişleri kabul etmek için üstteki düğmeden <strong>Çevrimiçi</strong> duruma
-              geçin.
+              {t.goOnlineHintPrefix} <strong>{t.onlineStatus}</strong> {t.goOnlineHintSuffix}
             </div>
           ) : nearbyOrders.length === 0 ? (
             <div className="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-lg p-4 space-y-1">
               <div className="font-medium text-slate-700">
-                {radiusMeters / 1000} km çevrenizde uygun açık sipariş yok.
+                {radiusMeters / 1000} km {t.noNearbyOrdersTitle}
               </div>
-              <div>
-                Yeni bir {VEHICLE_LABELS[courierProfile.vehicleType]} siparişi oluşturulduğunda
-                veya Demo Senaryoyu yüklediğinizde anında burada listelenecektir.
-              </div>
+              <div>{t.noNearbyOrdersDesc}</div>
             </div>
           ) : (
             <div className="space-y-3">
@@ -886,18 +968,19 @@ export const CourierPoolView: React.FC<CourierPoolViewProps> = ({ onGoToAdmin })
                     <div className="flex items-start justify-between gap-2">
                       <div className="space-y-0.5">
                         <div className="text-xs font-semibold text-slate-900">
-                          {PACKAGE_LABELS[order.packageType].title}
+                          {packageLabels[order.packageType].title}
                         </div>
                         <div className="text-[11px] text-slate-500 font-mono tabular-nums">
-                          Size {(order.distanceToPickupMeters / 1000).toFixed(1)} km · Rota{' '}
-                          {formatKm(order.distanceKm)} · {formatDurationMin(order.durationMin)}
+                          {t.distanceToYou} {(order.distanceToPickupMeters / 1000).toFixed(1)} km ·{' '}
+                          {t.routeShort} {formatKm(order.distanceKm, lang)} ·{' '}
+                          {formatDurationMin(order.durationMin, lang)}
                         </div>
                       </div>
                       <div className="text-right shrink-0">
                         <div className="text-sm font-bold font-mono tabular-nums text-emerald-700">
-                          {formatTRY(order.courierEarning)}
+                          {formatTRY(order.courierEarning, lang)}
                         </div>
-                        <div className="text-[11px] text-slate-400">Net Kazanç</div>
+                        <div className="text-[11px] text-slate-400">{t.netEarningLabel}</div>
                       </div>
                     </div>
 
@@ -921,10 +1004,10 @@ export const CourierPoolView: React.FC<CourierPoolViewProps> = ({ onGoToAdmin })
                       {busy ? (
                         <>
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                          Transaction Kilitleniyor...
+                          {t.lockingTxBtn}
                         </>
                       ) : (
-                        'İşi Kap (Transaction)'
+                        t.acceptOrderBtn
                       )}
                     </button>
                   </div>
@@ -933,19 +1016,21 @@ export const CourierPoolView: React.FC<CourierPoolViewProps> = ({ onGoToAdmin })
             </div>
           )}
         </div>
+          </>
+        )}
       </div>
 
       {/* Right Courier Operational Map (keyed by courierProfile.uid to re-center seamlessly on persona switch) */}
       <div className="flex-1 relative min-h-[460px] lg:min-h-0 bg-slate-100">
         {moveMode && (
           <div className="absolute top-4 left-1/2 -translate-x-1/2 z-10 bg-slate-900 text-white text-xs font-medium px-4 py-2 rounded-lg shadow-md flex items-center gap-3">
-            <span>Yeni kurye konumunuzu seçmek için haritaya tıklayın (≥ 50m eşiği)</span>
+            <span>{t.moveMapBanner}</span>
             <button
               type="button"
               onClick={() => setMoveMode(false)}
               className="text-slate-300 hover:text-white underline"
             >
-              Vazgeç
+              {t.cancel}
             </button>
           </div>
         )}
@@ -965,7 +1050,7 @@ export const CourierPoolView: React.FC<CourierPoolViewProps> = ({ onGoToAdmin })
           {/* Current Courier Marker */}
           <AdvancedMarker
             position={{ lat: courierLat, lng: courierLng }}
-            title={`Konumunuz (${courierProfile.plateNumber})`}
+            title={`${t.yourLocationMarker} (${courierProfile.plateNumber})`}
           >
             <Pin background="#0F172A" borderColor="#1E293B" glyphColor="#FFFFFF" glyphText="K" />
           </AdvancedMarker>
@@ -978,9 +1063,23 @@ export const CourierPoolView: React.FC<CourierPoolViewProps> = ({ onGoToAdmin })
                 lat: order.pickup.geopoint.latitude,
                 lng: order.pickup.geopoint.longitude,
               }}
-              title={`${PACKAGE_LABELS[order.packageType].title} — ${formatTRY(order.courierEarning)}`}
+              title={`${packageLabels[order.packageType].title} — ${formatTRY(order.courierEarning, lang)}`}
             >
               <Pin background="#D97706" borderColor="#92400E" glyphColor="#FFFFFF" glyphText="₺" />
+            </AdvancedMarker>
+          ))}
+
+          {/* Live Auction Pickups */}
+          {openAuctions.map((auction) => (
+            <AdvancedMarker
+              key={auction.orderId}
+              position={{
+                lat: auction.pickup.geopoint.latitude,
+                lng: auction.pickup.geopoint.longitude,
+              }}
+              title={`${t.courierTabAuctions}: ${packageLabels[auction.packageType].title}`}
+            >
+              <Pin background="#1D4ED8" borderColor="#1E3A8A" glyphColor="#FFFFFF" glyphText="İ" />
             </AdvancedMarker>
           ))}
 
@@ -992,7 +1091,7 @@ export const CourierPoolView: React.FC<CourierPoolViewProps> = ({ onGoToAdmin })
                   lat: focusedActiveOrder.pickup.geopoint.latitude,
                   lng: focusedActiveOrder.pickup.geopoint.longitude,
                 }}
-                title="Aktif Alım Noktası"
+                title={t.activePickupMarker}
               >
                 <Pin background="#1D4ED8" borderColor="#1E3A8A" glyphColor="#FFFFFF" glyphText="A" />
               </AdvancedMarker>
@@ -1001,7 +1100,7 @@ export const CourierPoolView: React.FC<CourierPoolViewProps> = ({ onGoToAdmin })
                   lat: focusedActiveOrder.dropoff.geopoint.latitude,
                   lng: focusedActiveOrder.dropoff.geopoint.longitude,
                 }}
-                title="Aktif Teslimat Noktası"
+                title={t.activeDropoffMarker}
               >
                 <Pin background="#059669" borderColor="#065F46" glyphColor="#FFFFFF" glyphText="B" />
               </AdvancedMarker>

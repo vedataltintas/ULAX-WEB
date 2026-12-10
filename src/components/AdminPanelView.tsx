@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useLanguage } from '../context/LanguageContext';
 import { formatKm, formatTRY } from '../lib/pricing';
 import {
   adminApproveCourier,
@@ -28,26 +29,24 @@ import {
   CourierProfile,
   getCourierDocuments,
   getEffectiveVerificationStatus,
+  getPackageLabels,
   getRequiredCourierDocs,
+  getStatusMeta,
+  getVehicleLabels,
+  getVerificationStatusMeta,
   OrderRecord,
   OrderStatus,
-  PACKAGE_LABELS,
-  STATUS_META,
-  VEHICLE_LABELS,
-  VERIFICATION_STATUS_META,
   VerificationStatus,
 } from '../types/logistics';
 import { DocumentPreviewModal } from './DocumentPreviewModal';
 
-const QUICK_REJECTION_REASONS = [
-  'Ruhsat fotoğrafı bulanık, lütfen okunaklı tekrar yükleyin.',
-  'Adli sicil kaydı güncel değil veya barkodu görünmüyor.',
-  'Ehliyet sınıfı seçili araç tipi ile uyumsuz.',
-  'Yetki belgesi / vergi levhası eksik veya geçersiz.',
-];
-
 export const AdminPanelView: React.FC = () => {
   const { authReady, isAdmin } = useAuth();
+  const { lang, t } = useLanguage();
+  const packageLabels = getPackageLabels(lang);
+  const vehicleLabels = getVehicleLabels(lang);
+  const statusMeta = getStatusMeta(lang);
+  const verificationStatusMeta = getVerificationStatusMeta(lang);
 
   const [tab, setTab] = useState<'couriers' | 'orders' | 'fleet'>('couriers');
   const [kycFilter, setKycFilter] = useState<VerificationStatus>('under_review');
@@ -131,7 +130,11 @@ export const AdminPanelView: React.FC = () => {
 
   const metrics = useMemo(() => {
     const activeOrders = orders.filter(
-      (o) => o.status === 'searching' || o.status === 'accepted' || o.status === 'picked_up'
+      (o) =>
+        o.status === 'searching' ||
+        o.status === 'bidding' ||
+        o.status === 'accepted' ||
+        o.status === 'picked_up'
     ).length;
     const deliveredRevenue = orders
       .filter((o) => o.status === 'delivered')
@@ -158,10 +161,12 @@ export const AdminPanelView: React.FC = () => {
       setShowRejectBox(false);
       setRejectionReason('');
       setActionNotice(
-        `${courier.fullName} onaylandı. Kurye hesabına "Hesabınız onaylandı, iş almaya başlayabilirsiniz!" bildirimi iletildi.`
+        lang === 'en'
+          ? `${courier.fullName} was approved and notified that their courier account is now active.`
+          : `${courier.fullName} onaylandı. Kurye hesabına "Hesabınız onaylandı, iş almaya başlayabilirsiniz!" bildirimi iletildi.`
       );
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Kurye başvurusu onaylanamadı.');
+      setErrorMsg(err instanceof Error ? err.message : t.adminApproveErr);
     } finally {
       setBusyUid(null);
     }
@@ -176,10 +181,12 @@ export const AdminPanelView: React.FC = () => {
       setShowRejectBox(false);
       setRejectionReason('');
       setActionNotice(
-        `${courier.fullName} başvurusu reddedildi ve ret sebebi kurye ekranına yansıtıldı.`
+        lang === 'en'
+          ? `${courier.fullName}'s application was rejected and the reason is now shown on the courier's screen.`
+          : `${courier.fullName} başvurusu reddedildi ve ret sebebi kurye ekranına yansıtıldı.`
       );
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Kurye başvurusu reddedilemedi.');
+      setErrorMsg(err instanceof Error ? err.message : t.adminRejectErr);
     } finally {
       setBusyUid(null);
     }
@@ -190,12 +197,9 @@ export const AdminPanelView: React.FC = () => {
       <div className="p-8 max-w-xl mx-auto mt-10 bg-white border border-slate-200 rounded-xl space-y-3">
         <div className="flex items-center gap-2.5 text-amber-700 font-semibold">
           <ShieldAlert className="w-5 h-5" />
-          Yönetici Yetkisi Gerekli
+          {t.adminRequiredTitle}
         </div>
-        <p className="text-sm text-slate-600 leading-relaxed">
-          Admin evrak onay paneli ve filo yönetimi Firestore güvenlik kurallarıyla yalnızca yetkili
-          yöneticilere sınırlandırılmıştır.
-        </p>
+        <p className="text-sm text-slate-600 leading-relaxed">{t.adminRequiredDesc}</p>
       </div>
     );
   }
@@ -204,22 +208,17 @@ export const AdminPanelView: React.FC = () => {
     <div className="p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 tracking-tight">
-            Admin Evrak Onay ve Operasyon Paneli
-          </h1>
-          <p className="text-sm text-slate-500 mt-0.5">
-            Kurye KYC belgelerini inceleyip onaylayın, canlı sipariş akışını ve platform komisyon
-            gelirini yönetin.
-          </p>
+          <h1 className="text-xl font-bold text-slate-900 tracking-tight">{t.adminHeading}</h1>
+          <p className="text-sm text-slate-500 mt-0.5">{t.adminSubheading}</p>
         </div>
 
         {/* Segmented Tab Controls */}
         <div className="inline-flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg self-start">
           {(
             [
-              { id: 'couriers', label: `Kurye Başvuruları (${couriers.length})` },
-              { id: 'orders', label: `Tüm Siparişler (${orders.length})` },
-              { id: 'fleet', label: 'Canlı Filo Haritası' },
+              { id: 'couriers', label: `${t.adminTabCouriers} (${couriers.length})` },
+              { id: 'orders', label: `${t.adminTabOrders} (${orders.length})` },
+              { id: 'fleet', label: t.adminTabFleet },
             ] as const
           ).map((item) => (
             <button
@@ -241,27 +240,27 @@ export const AdminPanelView: React.FC = () => {
       {/* 4-Column Flat KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 bg-white border border-slate-200 rounded-xl divide-y lg:divide-y-0 lg:divide-x divide-slate-200">
         <div className="p-5">
-          <div className="text-xs text-slate-500">Toplam Sipariş</div>
+          <div className="text-xs text-slate-500">{t.kpiTotalOrders}</div>
           <div className="text-2xl font-bold font-mono tabular-nums text-slate-900 mt-1">
             {metrics.totalOrders}
           </div>
         </div>
         <div className="p-5">
-          <div className="text-xs text-slate-500">Aktif Operasyon</div>
+          <div className="text-xs text-slate-500">{t.kpiActiveOps}</div>
           <div className="text-2xl font-bold font-mono tabular-nums text-blue-700 mt-1">
             {metrics.activeOrders}
           </div>
         </div>
         <div className="p-5">
-          <div className="text-xs text-slate-500">Onay Bekleyen Başvuru</div>
+          <div className="text-xs text-slate-500">{t.kpiPendingKyc}</div>
           <div className="text-2xl font-bold font-mono tabular-nums text-amber-700 mt-1">
             {metrics.underReviewCouriers}
           </div>
         </div>
         <div className="p-5">
-          <div className="text-xs text-slate-500">Gerçekleşen Komisyon (%18)</div>
+          <div className="text-xs text-slate-500">{t.kpiCommission}</div>
           <div className="text-2xl font-bold font-mono tabular-nums text-emerald-700 mt-1">
-            {formatTRY(metrics.deliveredRevenue)}
+            {formatTRY(metrics.deliveredRevenue, lang)}
           </div>
         </div>
       </div>
@@ -291,7 +290,7 @@ export const AdminPanelView: React.FC = () => {
       {loading ? (
         <div className="bg-white border border-slate-200 rounded-xl p-10 flex items-center justify-center gap-2 text-sm text-slate-500">
           <Loader2 className="w-4 h-4 animate-spin text-blue-700" />
-          Operasyon verileri yükleniyor...
+          {t.adminLoadingOps}
         </div>
       ) : tab === 'couriers' ? (
         <div className="space-y-4">
@@ -299,10 +298,10 @@ export const AdminPanelView: React.FC = () => {
           <div className="flex items-center gap-1.5 flex-wrap">
             {(
               [
-                { key: 'under_review', label: 'Onay Bekleyenler' },
-                { key: 'approved', label: 'Onaylananlar' },
-                { key: 'rejected', label: 'Reddedilenler' },
-                { key: 'pending', label: 'Evrak Bekleyenler' },
+                { key: 'under_review', label: t.kycFilterUnderReview },
+                { key: 'approved', label: t.kycFilterApproved },
+                { key: 'rejected', label: t.kycFilterRejected },
+                { key: 'pending', label: t.kycFilterPending },
               ] as const
             ).map((f) => {
               const active = kycFilter === f.key;
@@ -335,19 +334,16 @@ export const AdminPanelView: React.FC = () => {
             {/* Left Application List */}
             <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl overflow-hidden">
               <div className="px-4 py-3 border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600 flex items-center justify-between">
-                <span>Başvuru Listesi</span>
-                <span className="font-mono text-slate-500">{filteredCouriers.length} kayıt</span>
+                <span>{t.appListTitle}</span>
+                <span className="font-mono text-slate-500">
+                  {filteredCouriers.length} {t.recordsSuffix}
+                </span>
               </div>
 
               {filteredCouriers.length === 0 ? (
                 <div className="p-8 text-center text-xs text-slate-500 space-y-1.5">
-                  <div className="font-semibold text-slate-700">
-                    Bu kategoride kurye başvurusu bulunmuyor.
-                  </div>
-                  <div>
-                    Sol menüden Demo Senaryoyu yükleyerek örnek bir onay bekleyen başvuru
-                    oluşturabilirsiniz.
-                  </div>
+                  <div className="font-semibold text-slate-700">{t.noAppsInCategory}</div>
+                  <div>{t.noAppsDemoHint}</div>
                 </div>
               ) : (
                 <div className="divide-y divide-slate-100 max-h-[640px] overflow-y-auto">
@@ -384,24 +380,24 @@ export const AdminPanelView: React.FC = () => {
                             </span>
                           </div>
                           <div className="text-xs text-slate-600">
-                            {VEHICLE_LABELS[courier.vehicleType]} ·{' '}
+                            {vehicleLabels[courier.vehicleType]} ·{' '}
                             <span className="font-mono font-semibold text-slate-800">
                               {courier.plateNumber}
                             </span>
                           </div>
                           <div className="text-[11px] text-slate-500 font-mono">
-                            {courier.phone || 'Telefon belirtilmedi'}
+                            {courier.phone || t.noPhoneListed}
                           </div>
                         </div>
 
                         <div className="text-right shrink-0 space-y-1">
                           <div
-                            className={`text-[11px] font-semibold ${VERIFICATION_STATUS_META[status].colorClass}`}
+                            className={`text-[11px] font-semibold ${verificationStatusMeta[status].colorClass}`}
                           >
-                            {VERIFICATION_STATUS_META[status].label}
+                            {verificationStatusMeta[status].label}
                           </div>
                           <div className="text-[11px] font-mono tabular-nums text-slate-500">
-                            {uploadedCount}/4 evrak
+                            {uploadedCount}/4 {t.docsCountShort}
                           </div>
                         </div>
                       </button>
@@ -414,14 +410,12 @@ export const AdminPanelView: React.FC = () => {
             {/* Right Selected Courier Detail & Document Inspection Panel */}
             <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl overflow-hidden">
               {!selectedCourier ? (
-                <div className="p-10 text-center text-sm text-slate-500">
-                  Belgelerini incelemek için soldaki listeden bir kurye başvurusu seçin.
-                </div>
+                <div className="p-10 text-center text-sm text-slate-500">{t.selectCourierHint}</div>
               ) : (
                 (() => {
                   const status = getEffectiveVerificationStatus(selectedCourier);
                   const docs = getCourierDocuments(selectedCourier);
-                  const specs = getRequiredCourierDocs(selectedCourier.vehicleType);
+                  const specs = getRequiredCourierDocs(selectedCourier.vehicleType, lang);
                   const isBusy = busyUid === selectedCourier.uid;
 
                   return (
@@ -431,7 +425,7 @@ export const AdminPanelView: React.FC = () => {
                         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                           <div>
                             <div className="text-xs font-semibold text-slate-500">
-                              {VEHICLE_LABELS[selectedCourier.vehicleType]} Başvurusu
+                              {vehicleLabels[selectedCourier.vehicleType]} {t.applicationSuffix}
                             </div>
                             <h2 className="text-lg font-bold text-slate-900 mt-0.5">
                               {selectedCourier.fullName}
@@ -439,7 +433,7 @@ export const AdminPanelView: React.FC = () => {
                             <div className="flex items-center gap-3 text-xs text-slate-600 mt-1 flex-wrap">
                               <span className="inline-flex items-center gap-1 font-mono">
                                 <Phone className="w-3.5 h-3.5 text-slate-400" />
-                                {selectedCourier.phone || 'Kayıtlı telefon yok'}
+                                {selectedCourier.phone || t.noRegisteredPhone}
                               </span>
                               <span>·</span>
                               <span className="font-mono font-semibold text-slate-900">
@@ -452,9 +446,9 @@ export const AdminPanelView: React.FC = () => {
 
                           <div className="text-left sm:text-right shrink-0">
                             <div
-                              className={`text-xs font-bold ${VERIFICATION_STATUS_META[status].colorClass}`}
+                              className={`text-xs font-bold ${verificationStatusMeta[status].colorClass}`}
                             >
-                              {VERIFICATION_STATUS_META[status].label}
+                              {verificationStatusMeta[status].label}
                             </div>
                             <div className="text-[11px] font-mono text-slate-500 mt-0.5">
                               Ref: {selectedCourier.documentRef}
@@ -467,7 +461,8 @@ export const AdminPanelView: React.FC = () => {
 
                         {status === 'rejected' && selectedCourier.rejectionReason && (
                           <div className="text-xs text-red-800 bg-red-50 border border-red-200 rounded-lg px-3.5 py-2.5">
-                            <strong>Son Ret Sebebi:</strong> {selectedCourier.rejectionReason}
+                            <strong>{t.lastRejectionReason}</strong>{' '}
+                            {selectedCourier.rejectionReason}
                           </div>
                         )}
                       </div>
@@ -475,12 +470,8 @@ export const AdminPanelView: React.FC = () => {
                       {/* Uploaded Documents Preview Grid */}
                       <div className="p-5 space-y-3">
                         <div className="flex items-center justify-between">
-                          <h3 className="text-xs font-bold text-slate-900">
-                            Yüklenen KYC Belgeleri
-                          </h3>
-                          <span className="text-[11px] text-slate-500">
-                            Yakınlaştırarak incelemek için belge kartına tıklayın
-                          </span>
+                          <h3 className="text-xs font-bold text-slate-900">{t.uploadedKycDocs}</h3>
+                          <span className="text-[11px] text-slate-500">{t.clickDocToZoom}</span>
                         </div>
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -514,7 +505,7 @@ export const AdminPanelView: React.FC = () => {
                                   </div>
 
                                   <div className="text-[11px] text-slate-500">
-                                    {spec.required ? 'Zorunlu' : 'Opsiyonel'} ·{' '}
+                                    {spec.required ? t.requiredShort : t.optionalShort} ·{' '}
                                     <span
                                       className={
                                         hasDoc ? 'text-emerald-700 font-semibold' : 'text-slate-400'
@@ -522,11 +513,11 @@ export const AdminPanelView: React.FC = () => {
                                     >
                                       {hasDoc
                                         ? url.startsWith('demo://')
-                                          ? 'Demo Belge Hazır'
+                                          ? t.demoDocReady
                                           : isRealPdf
-                                          ? 'PDF Yüklendi'
-                                          : 'Görsel Yüklendi'
-                                        : 'Yüklenmedi'}
+                                          ? t.pdfUploaded
+                                          : t.imageUploaded
+                                        : t.notUploaded}
                                     </span>
                                   </div>
 
@@ -554,7 +545,7 @@ export const AdminPanelView: React.FC = () => {
                                   {isRealPdf && (
                                     <div className="h-16 rounded-md border border-slate-200 bg-white flex items-center justify-center gap-2 text-xs text-slate-600">
                                       <FileText className="w-4 h-4 text-red-600" />
-                                      PDF Belgesi
+                                      {t.pdfDocumentLabel}
                                     </div>
                                   )}
                                 </div>
@@ -572,7 +563,7 @@ export const AdminPanelView: React.FC = () => {
                                   className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-white hover:bg-slate-100 disabled:bg-slate-100 disabled:text-slate-400 text-slate-800 border border-slate-200 rounded-md transition-colors"
                                 >
                                   <Eye className="w-3.5 h-3.5" />
-                                  {hasDoc ? 'Yakınlaştır / İncele' : 'Dosya Yok'}
+                                  {hasDoc ? t.zoomInspectBtn : t.noFileBtn}
                                 </button>
                               </div>
                             );
@@ -589,7 +580,7 @@ export const AdminPanelView: React.FC = () => {
                                 htmlFor="rejection-reason"
                                 className="text-xs font-bold text-red-900"
                               >
-                                Ret Sebebini Girin (Kurye Ekranında Görünecektir)
+                                {t.enterRejectReasonLabel}
                               </label>
                               <button
                                 type="button"
@@ -601,7 +592,7 @@ export const AdminPanelView: React.FC = () => {
                             </div>
 
                             <div className="flex flex-wrap gap-1.5">
-                              {QUICK_REJECTION_REASONS.map((preset) => (
+                              {t.quickRejectReasons.map((preset) => (
                                 <button
                                   key={preset}
                                   type="button"
@@ -619,7 +610,7 @@ export const AdminPanelView: React.FC = () => {
                               maxLength={300}
                               value={rejectionReason}
                               onChange={(e) => setRejectionReason(e.target.value)}
-                              placeholder="Örn: Ruhsat fotoğrafı bulanık, lütfen tekrar yükleyin."
+                              placeholder={t.rejectReasonPlaceholder}
                               className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-red-600/20 focus:border-red-600"
                             />
 
@@ -632,7 +623,7 @@ export const AdminPanelView: React.FC = () => {
                                 }}
                                 className="px-3 py-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900"
                               >
-                                Vazgeç
+                                {t.cancel}
                               </button>
                               <button
                                 type="button"
@@ -645,7 +636,7 @@ export const AdminPanelView: React.FC = () => {
                                 ) : (
                                   <X className="w-3.5 h-3.5" />
                                 )}
-                                Reddi Onayla
+                                {t.confirmRejectBtn}
                               </button>
                             </div>
                           </div>
@@ -653,8 +644,8 @@ export const AdminPanelView: React.FC = () => {
 
                         <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
                           <div className="text-xs text-slate-500">
-                            Onaylandığında <code className="font-mono">isVerified: true</code>{' '}
-                            yapılır ve kurye hemen iş havuzuna erişir.
+                            {t.approveHintPrefix} <code className="font-mono">isVerified: true</code>{' '}
+                            {t.approveHintSuffix}
                           </div>
                           <div className="flex items-center gap-2.5 shrink-0">
                             <button
@@ -664,7 +655,7 @@ export const AdminPanelView: React.FC = () => {
                               className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-xs font-semibold bg-red-700 hover:bg-red-800 disabled:bg-slate-300 text-white rounded-lg transition-colors whitespace-nowrap"
                             >
                               <X className="w-4 h-4" />
-                              Reddet
+                              {t.rejectBtn}
                             </button>
 
                             <button
@@ -678,7 +669,7 @@ export const AdminPanelView: React.FC = () => {
                               ) : (
                                 <Check className="w-4 h-4" />
                               )}
-                              {status === 'approved' ? 'Onaylandı' : 'Onayla'}
+                              {status === 'approved' ? t.approvedBtn : t.approveBtn}
                             </button>
                           </div>
                         </div>
@@ -695,12 +686,13 @@ export const AdminPanelView: React.FC = () => {
           <div className="flex items-center gap-1.5 flex-wrap">
             {(
               [
-                { key: 'all', label: 'Tümü' },
-                { key: 'searching', label: 'Aranıyor' },
-                { key: 'accepted', label: 'Kurye Yolda' },
-                { key: 'picked_up', label: 'Teslim Alındı' },
-                { key: 'delivered', label: 'Teslim Edildi' },
-                { key: 'cancelled', label: 'İptal' },
+                { key: 'all', label: t.orderFilterAll },
+                { key: 'searching', label: t.orderFilterSearching },
+                { key: 'bidding', label: t.orderFilterBidding },
+                { key: 'accepted', label: t.stepAccepted },
+                { key: 'picked_up', label: t.stepPickedUp },
+                { key: 'delivered', label: t.stepDelivered },
+                { key: 'cancelled', label: t.orderFilterCancelled },
               ] as const
             ).map((f) => (
               <button
@@ -723,19 +715,19 @@ export const AdminPanelView: React.FC = () => {
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
-                    <th className="py-3 px-4">Sipariş</th>
-                    <th className="py-3 px-4">Müşteri · Kurye</th>
-                    <th className="py-3 px-4">Güzergah</th>
-                    <th className="py-3 px-4 text-right">Mesafe</th>
-                    <th className="py-3 px-4 text-right">Tutar · Komisyon</th>
-                    <th className="py-3 px-4">Durum</th>
+                    <th className="py-3 px-4">{t.thOrder}</th>
+                    <th className="py-3 px-4">{t.thCustomerCourier}</th>
+                    <th className="py-3 px-4">{t.thRoute}</th>
+                    <th className="py-3 px-4 text-right">{t.thDistance}</th>
+                    <th className="py-3 px-4 text-right">{t.thAmountCommission}</th>
+                    <th className="py-3 px-4">{t.thStatus}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-xs">
                   {filteredOrders.length === 0 ? (
                     <tr>
                       <td colSpan={6} className="py-10 px-4 text-center text-slate-500">
-                        Bu filtrede sipariş bulunmuyor.
+                        {t.noOrdersInFilter}
                       </td>
                     </tr>
                   ) : (
@@ -744,7 +736,7 @@ export const AdminPanelView: React.FC = () => {
                         <td className="py-3 px-4 font-mono text-slate-800 whitespace-nowrap">
                           #{order.orderId.slice(0, 8).toUpperCase()}
                           <div className="text-[11px] text-slate-400">
-                            {PACKAGE_LABELS[order.packageType].title}
+                            {packageLabels[order.packageType].title}
                           </div>
                         </td>
                         <td className="py-3 px-4">
@@ -752,7 +744,7 @@ export const AdminPanelView: React.FC = () => {
                           <div className="text-slate-500">
                             {order.courierName
                               ? `${order.courierName} (${order.courierPlate})`
-                              : 'Atanmadı'}
+                              : t.unassignedLabel}
                           </div>
                         </td>
                         <td className="py-3 px-4 max-w-xs">
@@ -760,17 +752,19 @@ export const AdminPanelView: React.FC = () => {
                           <div className="truncate text-slate-400">→ {order.dropoff.address}</div>
                         </td>
                         <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-700 whitespace-nowrap">
-                          {formatKm(order.distanceKm)}
+                          {formatKm(order.distanceKm, lang)}
                         </td>
                         <td className="py-3 px-4 text-right font-mono tabular-nums whitespace-nowrap">
                           <div className="font-semibold text-slate-900">
-                            {formatTRY(order.price)}
+                            {formatTRY(order.price, lang)}
                           </div>
-                          <div className="text-emerald-700">+{formatTRY(order.commission)}</div>
+                          <div className="text-emerald-700">
+                            +{formatTRY(order.commission, lang)}
+                          </div>
                         </td>
                         <td className="py-3 px-4 whitespace-nowrap">
-                          <span className={`font-semibold ${STATUS_META[order.status].colorClass}`}>
-                            {STATUS_META[order.status].label}
+                          <span className={`font-semibold ${statusMeta[order.status].colorClass}`}>
+                            {statusMeta[order.status].label}
                           </span>
                           <div className="font-mono text-[11px] text-slate-400">
                             PIN: {order.deliveryPin}
@@ -789,9 +783,9 @@ export const AdminPanelView: React.FC = () => {
           <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between text-xs text-slate-600">
             <span className="flex items-center gap-2 font-medium text-slate-900">
               <ShieldCheck className="w-4 h-4 text-blue-700" />
-              Canlı Filo ve Açık Sipariş Haritası
+              {t.fleetMapTitle}
             </span>
-            <span>Siyah: Kuryeler · Turuncu: Bekleyen Siparişler · Mavi: Aktif Alım</span>
+            <span>{t.fleetMapLegend}</span>
           </div>
           <div className="h-[540px] w-full">
             <GoogleMap
@@ -818,7 +812,9 @@ export const AdminPanelView: React.FC = () => {
                     lat: c.location.geopoint.latitude,
                     lng: c.location.geopoint.longitude,
                   }}
-                  title={`${c.fullName} · ${c.plateNumber} (${c.isOnline ? 'Çevrimiçi' : 'Çevrimdışı'})`}
+                  title={`${c.fullName} · ${c.plateNumber} (${
+                    c.isOnline ? t.onlineStatus : t.offlineStatus
+                  })`}
                 >
                   <Pin
                     background={c.isOnline ? '#0F172A' : '#64748B'}
@@ -838,7 +834,7 @@ export const AdminPanelView: React.FC = () => {
                       lat: o.pickup.geopoint.latitude,
                       lng: o.pickup.geopoint.longitude,
                     }}
-                    title={`#${o.orderId.slice(0, 6)} · ${STATUS_META[o.status].label}`}
+                    title={`#${o.orderId.slice(0, 6)} · ${statusMeta[o.status].label}`}
                   >
                     <Pin
                       background={o.status === 'searching' ? '#D97706' : '#1D4ED8'}

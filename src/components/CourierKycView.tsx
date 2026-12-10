@@ -11,6 +11,7 @@ import {
   ShieldAlert,
   Sparkles,
 } from 'lucide-react';
+import { useLanguage } from '../context/LanguageContext';
 import { ULAX_LINKS } from '../lib/siteConfig';
 import {
   saveCourierDocumentUrl,
@@ -24,8 +25,8 @@ import {
   getCourierDocuments,
   getEffectiveVerificationStatus,
   getRequiredCourierDocs,
-  VEHICLE_LABELS,
-  VERIFICATION_STATUS_META,
+  getVehicleLabels,
+  getVerificationStatusMeta,
 } from '../types/logistics';
 import { DocumentPreviewModal } from './DocumentPreviewModal';
 
@@ -47,6 +48,7 @@ export const CourierKycView: React.FC<CourierKycViewProps> = ({
   isAdmin,
   onGoToAdmin,
 }) => {
+  const { lang, t } = useLanguage();
   const [uploadingKey, setUploadingKey] = useState<CourierDocumentKey | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -54,9 +56,15 @@ export const CourierKycView: React.FC<CourierKycViewProps> = ({
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [previewDoc, setPreviewDoc] = useState<{ title: string; url: string } | null>(null);
 
+  const vehicleLabels = getVehicleLabels(lang);
+  const verificationMetaMap = getVerificationStatusMeta(lang);
+
   const verificationStatus = getEffectiveVerificationStatus(courier);
   const docs = useMemo(() => getCourierDocuments(courier), [courier]);
-  const specs = useMemo(() => getRequiredCourierDocs(courier.vehicleType), [courier.vehicleType]);
+  const specs = useMemo(
+    () => getRequiredCourierDocs(courier.vehicleType, lang),
+    [courier.vehicleType, lang]
+  );
 
   const requiredSpecs = useMemo(() => specs.filter((s) => s.required), [specs]);
   const uploadedRequiredCount = useMemo(
@@ -75,9 +83,7 @@ export const CourierKycView: React.FC<CourierKycViewProps> = ({
     try {
       picked = await takeOrPickPhoto({ accept });
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Kamera veya dosya seçici açılamadı.'
-      );
+      setErrorMsg(err instanceof Error ? err.message : t.kycCameraErr);
       return;
     }
 
@@ -87,14 +93,14 @@ export const CourierKycView: React.FC<CourierKycViewProps> = ({
     try {
       const uploaded = await uploadCourierDocumentToStorage(courier.uid, docKey, picked.file);
       await saveCourierDocumentUrl(courier, docKey, uploaded.downloadUrl);
+      const kb = Math.max(1, Math.round(uploaded.sizeBytes / 1024));
       setSuccessMsg(
-        `Belge sıkıştırılıp Firebase Storage'a yüklendi (${Math.max(
-          1,
-          Math.round(uploaded.sizeBytes / 1024)
-        )} KB).`
+        lang === 'en'
+          ? `Document compressed and uploaded to Firebase Storage (${kb} KB).`
+          : `Belge sıkıştırılıp Firebase Storage'a yüklendi (${kb} KB).`
       );
     } catch (err) {
-      const rawMessage = err instanceof Error ? err.message : 'Belge yüklenemedi.';
+      const rawMessage = err instanceof Error ? err.message : t.kycUploadErr;
       if (
         rawMessage.includes('storage/') ||
         rawMessage.toLowerCase().includes('storage') ||
@@ -102,9 +108,7 @@ export const CourierKycView: React.FC<CourierKycViewProps> = ({
         rawMessage.toLowerCase().includes('network')
       ) {
         setStorageUnavailable(true);
-        setErrorMsg(
-          'Firebase Storage yüklemesi tamamlanamadı (Storage paketi etkinleştirilmemiş veya yetki kuralları dağıtılmamış olabilir). İsterseniz aşağıdaki "Test Belgesi Ekle (Demo)" düğmesiyle KYC onay akışını hemen test edebilirsiniz.'
-        );
+        setErrorMsg(t.kycStorageUnavailableMsg);
       } else {
         setErrorMsg(rawMessage);
       }
@@ -120,9 +124,9 @@ export const CourierKycView: React.FC<CourierKycViewProps> = ({
     try {
       const demoUrl = `demo://${DEMO_DOC_SLUGS[docKey]}/${courier.uid}`;
       await saveCourierDocumentUrl(courier, docKey, demoUrl);
-      setSuccessMsg('Örnek test belgesi KYC başvurunuza eklendi.');
+      setSuccessMsg(t.kycDemoAttachedMsg);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Örnek belge eklenemedi.');
+      setErrorMsg(err instanceof Error ? err.message : t.kycDemoAttachErr);
     } finally {
       setUploadingKey(null);
     }
@@ -134,15 +138,15 @@ export const CourierKycView: React.FC<CourierKycViewProps> = ({
     setSuccessMsg(null);
     try {
       await submitCourierDocumentsForReview(courier);
-      setSuccessMsg('Belgeleriniz incelemeye gönderildi. Admin onayı sonrası bildirim alacaksınız.');
+      setSuccessMsg(t.kycSubmittedMsg);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Başvuru onaya gönderilemedi.');
+      setErrorMsg(err instanceof Error ? err.message : t.kycSubmitErr);
     } finally {
       setSubmitting(false);
     }
   };
 
-  const statusMeta = VERIFICATION_STATUS_META[verificationStatus];
+  const statusMeta = verificationMetaMap[verificationStatus];
 
   return (
     <div className="p-6 lg:p-10 max-w-4xl mx-auto space-y-6">
@@ -151,24 +155,19 @@ export const CourierKycView: React.FC<CourierKycViewProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
           <div className="space-y-1">
             <div className="text-xs font-semibold text-slate-500">
-              ULAX Kurye Evrak Doğrulama (KYC) · {VEHICLE_LABELS[courier.vehicleType]}
+              {t.kycKicker} · {vehicleLabels[courier.vehicleType]}
             </div>
-            <h1 className="text-xl font-bold text-slate-900 tracking-tight">
-              Evrak Yükleme ve Hesap Doğrulama
-            </h1>
-            <p className="text-sm text-slate-600">
-              Sipariş havuzuna erişmek için araç tipinize uygun zorunlu belgeleri yükleyip yönetici
-              onayına gönderin.
-            </p>
+            <h1 className="text-xl font-bold text-slate-900 tracking-tight">{t.kycHeading}</h1>
+            <p className="text-sm text-slate-600">{t.kycSubheading}</p>
           </div>
 
           <div className="text-left sm:text-right shrink-0">
-            <div className="text-[11px] text-slate-500">Başvuru Durumu</div>
+            <div className="text-[11px] text-slate-500">{t.kycStatusLabel}</div>
             <div className={`text-sm font-bold mt-0.5 ${statusMeta.colorClass}`}>
               {statusMeta.label}
             </div>
             <div className="text-xs font-mono tabular-nums text-slate-500 mt-0.5">
-              {uploadedRequiredCount} / {requiredSpecs.length} zorunlu belge
+              {uploadedRequiredCount} / {requiredSpecs.length} {t.kycRequiredDocsCount}
             </div>
           </div>
         </div>
@@ -176,19 +175,19 @@ export const CourierKycView: React.FC<CourierKycViewProps> = ({
         {/* Courier Identity Strip */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-4 border-t border-slate-100 text-xs">
           <div>
-            <span className="text-slate-500 block">Kurye</span>
+            <span className="text-slate-500 block">{t.kycCourierCol}</span>
             <span className="font-semibold text-slate-900">{courier.fullName}</span>
           </div>
           <div>
-            <span className="text-slate-500 block">Plaka</span>
+            <span className="text-slate-500 block">{t.kycPlateCol}</span>
             <span className="font-mono font-semibold text-slate-900">{courier.plateNumber}</span>
           </div>
           <div>
-            <span className="text-slate-500 block">Ehliyet Sınıfı</span>
+            <span className="text-slate-500 block">{t.kycLicenseCol}</span>
             <span className="font-semibold text-slate-900">{courier.licenseClass}</span>
           </div>
           <div>
-            <span className="text-slate-500 block">Belge Referans</span>
+            <span className="text-slate-500 block">{t.kycDocRefCol}</span>
             <span className="font-mono text-slate-900">{courier.documentRef}</span>
           </div>
         </div>
@@ -198,13 +197,8 @@ export const CourierKycView: React.FC<CourierKycViewProps> = ({
           <div className="bg-amber-50 border border-amber-200 rounded-lg p-4 flex items-start gap-3">
             <Clock className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
             <div className="space-y-1 text-sm">
-              <div className="font-bold text-amber-900">
-                Belgeleriniz inceleniyor, onaylandığında bildirim alacaksınız
-              </div>
-              <p className="text-xs text-amber-800 leading-relaxed">
-                Operasyon ekibimiz yüklediğiniz evrakları kontrol ediyor. Onay tamamlandığında
-                sipariş havuzu otomatik olarak açılacaktır.
-              </p>
+              <div className="font-bold text-amber-900">{t.kycUnderReviewTitle}</div>
+              <p className="text-xs text-amber-800 leading-relaxed">{t.kycUnderReviewDesc}</p>
             </div>
           </div>
         )}
@@ -213,15 +207,12 @@ export const CourierKycView: React.FC<CourierKycViewProps> = ({
           <div className="bg-red-50 border border-red-200 rounded-lg p-4 flex items-start gap-3">
             <ShieldAlert className="w-5 h-5 text-red-700 shrink-0 mt-0.5" />
             <div className="space-y-1 text-sm">
-              <div className="font-bold text-red-900">Evrak Başvurunuz Reddedildi</div>
+              <div className="font-bold text-red-900">{t.kycRejectedTitle}</div>
               <p className="text-xs text-red-800 leading-relaxed">
-                <strong>Ret Sebebi:</strong>{' '}
-                {courier.rejectionReason ||
-                  'Belgelerinizde eksiklik veya okunurluk sorunu tespit edildi.'}
+                <strong>{t.kycRejectionReasonLabel}</strong>{' '}
+                {courier.rejectionReason || t.kycRejectionFallback}
               </p>
-              <p className="text-xs text-red-700">
-                Lütfen ilgili belgeyi aşağıdaki kartlardan yeniden yükleyip tekrar onaya gönderin.
-              </p>
+              <p className="text-xs text-red-700">{t.kycRejectionActionHint}</p>
             </div>
           </div>
         )}
@@ -258,9 +249,9 @@ export const CourierKycView: React.FC<CourierKycViewProps> = ({
                   <div className="space-y-0.5">
                     <h2 className="text-sm font-bold text-slate-900">{spec.title}</h2>
                     <div className="text-[11px] font-medium text-slate-500">
-                      {spec.required ? 'Zorunlu Belge' : 'Opsiyonel Belge'} ·{' '}
+                      {spec.required ? t.kycRequiredBadge : t.kycOptionalBadge} ·{' '}
                       <span className={hasDoc ? 'text-emerald-700 font-semibold' : 'text-slate-500'}>
-                        {hasDoc ? 'Yüklendi' : 'Bekleniyor'}
+                        {hasDoc ? t.kycUploadedBadge : t.kycPendingBadge}
                       </span>
                     </div>
                   </div>
@@ -285,12 +276,12 @@ export const CourierKycView: React.FC<CourierKycViewProps> = ({
                     {isUploading ? (
                       <>
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        Yükleniyor...
+                        {t.kycUploading}
                       </>
                     ) : (
                       <>
                         <FileUp className="w-3.5 h-3.5" />
-                        {hasDoc ? 'Tekrar Yükle' : 'Fotoğraf Çek / Dosya Seç'}
+                        {hasDoc ? t.kycReupload : t.kycUploadBtn}
                       </>
                     )}
                   </button>
@@ -302,7 +293,7 @@ export const CourierKycView: React.FC<CourierKycViewProps> = ({
                       className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
                     >
                       <Eye className="w-3.5 h-3.5" />
-                      Önizle
+                      {t.kycPreviewBtn}
                     </button>
                   )}
                 </div>
@@ -315,7 +306,7 @@ export const CourierKycView: React.FC<CourierKycViewProps> = ({
                     className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-[11px] font-medium text-blue-700 hover:bg-blue-50 border border-blue-200 rounded-lg transition-colors"
                   >
                     <Sparkles className="w-3 h-3" />
-                    Test Belgesi Ekle (Demo)
+                    {t.kycAttachDemoBtn}
                   </button>
                 )}
               </div>
@@ -329,22 +320,22 @@ export const CourierKycView: React.FC<CourierKycViewProps> = ({
         <div className="space-y-0.5">
           <div className="text-sm font-bold text-slate-900">
             {isUnderReview
-              ? 'Başvurunuz Yönetici İncelemesinde'
+              ? t.kycFooterUnderReview
               : allRequiredUploaded
-              ? 'Tüm zorunlu belgeler hazır'
-              : `${requiredSpecs.length - uploadedRequiredCount} zorunlu belge daha yüklenmeli`}
+                ? t.kycFooterReady
+                : `${requiredSpecs.length - uploadedRequiredCount} ${t.kycFooterMissingSuffix}`}
           </div>
           <p className="text-xs text-slate-500">
-            Yüklenen görseller cihazda sıkıştırılır ve yalnızca size özel{' '}
+            {t.kycStorageNotePrefix}{' '}
             <code className="font-mono text-[11px]">courier_docs/{courier.uid.slice(0, 8)}...</code>{' '}
-            klasöründe saklanır.{' '}
+            {t.kycStorageNoteSuffix}{' '}
             <a
               href={ULAX_LINKS.courierAgreement}
               target="_blank"
               rel="noopener noreferrer"
               className="text-blue-700 hover:underline font-medium"
             >
-              Kurye Sözleşmesi
+              {t.courierAgreement}
             </a>
             {' · '}
             <a
@@ -353,7 +344,7 @@ export const CourierKycView: React.FC<CourierKycViewProps> = ({
               rel="noopener noreferrer"
               className="text-blue-700 hover:underline font-medium"
             >
-              KVKK
+              {t.kvkk}
             </a>
             {' · '}
             <a
@@ -362,7 +353,7 @@ export const CourierKycView: React.FC<CourierKycViewProps> = ({
               rel="noopener noreferrer"
               className="text-blue-700 hover:underline font-medium"
             >
-              Destek
+              {t.support}
             </a>
           </p>
         </div>
@@ -374,7 +365,7 @@ export const CourierKycView: React.FC<CourierKycViewProps> = ({
               onClick={onGoToAdmin}
               className="px-4 py-2.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap"
             >
-              Admin Onay Panelini Aç
+              {t.kycOpenAdminBtn}
             </button>
           )}
 
@@ -387,14 +378,14 @@ export const CourierKycView: React.FC<CourierKycViewProps> = ({
             {submitting ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin" />
-                Gönderiliyor...
+                {t.submitting}
               </>
             ) : isUnderReview ? (
-              'Onay Bekleniyor'
+              t.kycAwaitingApprovalBtn
             ) : (
               <>
                 <Send className="w-4 h-4" />
-                Onaya Gönder
+                {t.kycSubmitBtn}
               </>
             )}
           </button>

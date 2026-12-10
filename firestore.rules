@@ -39,7 +39,7 @@ service cloud.firestore {
     }
 
     function isVerifiedCourier() {
-      return isEmailVerified() &&
+      return isSignedIn() &&
         exists(/databases/$(database)/documents/couriers/$(request.auth.uid)) &&
         get(/databases/$(database)/documents/couriers/$(request.auth.uid)).data.isVerified == true;
     }
@@ -85,16 +85,18 @@ service cloud.firestore {
 
     function isValidUser(data, userId) {
       return data.keys().hasAll(['uid', 'role', 'fullName', 'phone', 'email', 'walletBalance', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['uid', 'role', 'fullName', 'phone', 'email', 'walletBalance', 'fcmToken', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'role', 'fullName', 'displayName', 'phone', 'phoneNumber', 'email', 'walletBalance', 'fcmToken', 'createdAt', 'updatedAt']) &&
         isValidId(data.uid) &&
         data.uid == userId &&
         data.role in ['customer', 'courier', 'admin'] &&
         data.fullName is string &&
         data.fullName.size() >= 2 &&
         data.fullName.size() <= 100 &&
+        (!('displayName' in data) || (data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 100)) &&
         data.phone is string &&
         data.phone.size() <= 24 &&
         data.phone.matches('^(\\+?[0-9\\s\\-()]{0,24})$') &&
+        (!('phoneNumber' in data) || (data.phoneNumber is string && data.phoneNumber.size() <= 24 && data.phoneNumber.matches('^(\\+?[0-9\\s\\-()]{0,24})$'))) &&
         data.email is string &&
         data.email.size() >= 3 &&
         data.email.size() <= 160 &&
@@ -135,7 +137,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           'uid', 'fullName', 'phone', 'vehicleType', 'plateNumber', 'licenseClass',
           'documentRef', 'isOnline', 'isVerified', 'verificationStatus',
-          'rejectionReason', 'adminNotice', 'documents', 'location', 'createdAt', 'updatedAt'
+          'rejectionReason', 'adminNotice', 'rating', 'documents', 'location', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.uid) &&
         data.uid == courierId &&
@@ -162,8 +164,70 @@ service cloud.firestore {
         data.rejectionReason is string &&
         data.rejectionReason.size() <= 300 &&
         (!('adminNotice' in data) || (data.adminNotice is string && data.adminNotice.size() <= 240)) &&
+        (!('rating' in data) || (data.rating is number && data.rating >= 1 && data.rating <= 5)) &&
         isValidCourierDocuments(data.documents) &&
         isValidGeoLocation(data.location) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCourierPresence(data, courierId) {
+      return data.keys().hasAll(['uid', 'vehicleType', 'isOnline', 'isVerified', 'rating', 'location', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'vehicleType', 'isOnline', 'isVerified', 'rating', 'location', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.uid == courierId &&
+        data.vehicleType in ['moto', 'panel_van'] &&
+        data.isOnline is bool &&
+        data.isVerified is bool &&
+        data.rating is number &&
+        data.rating >= 1 &&
+        data.rating <= 5 &&
+        isValidGeoLocation(data.location) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidOrderBid(data, orderId, courierId) {
+      return data.keys().hasAll([
+          'bidId', 'orderId', 'courierId', 'courierMaskedName', 'courierFullName',
+          'courierPlate', 'courierRating', 'vehicleType', 'distanceToPickupKm',
+          'etaMinutes', 'amount', 'courierLocation', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'bidId', 'orderId', 'courierId', 'courierMaskedName', 'courierFullName',
+          'courierPlate', 'courierRating', 'vehicleType', 'distanceToPickupKm',
+          'etaMinutes', 'amount', 'courierLocation', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.bidId) &&
+        data.bidId == courierId &&
+        isValidId(data.orderId) &&
+        data.orderId == orderId &&
+        isValidId(data.courierId) &&
+        data.courierId == courierId &&
+        data.courierMaskedName is string &&
+        data.courierMaskedName.size() >= 2 &&
+        data.courierMaskedName.size() <= 100 &&
+        data.courierFullName is string &&
+        data.courierFullName.size() >= 2 &&
+        data.courierFullName.size() <= 100 &&
+        data.courierPlate is string &&
+        data.courierPlate.size() >= 4 &&
+        data.courierPlate.size() <= 20 &&
+        data.courierPlate.matches('^[A-Z0-9\\s\\-]+$') &&
+        data.courierRating is number &&
+        data.courierRating >= 1 &&
+        data.courierRating <= 5 &&
+        data.vehicleType in ['moto', 'panel_van'] &&
+        data.distanceToPickupKm is number &&
+        data.distanceToPickupKm >= 0 &&
+        data.distanceToPickupKm <= 500 &&
+        data.etaMinutes is number &&
+        data.etaMinutes >= 1 &&
+        data.etaMinutes <= 300 &&
+        data.amount is number &&
+        data.amount >= 10 &&
+        data.amount <= 100000 &&
+        isValidGeoLocation(data.courierLocation) &&
+        data.status in ['active', 'accepted', 'rejected'] &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -181,6 +245,8 @@ service cloud.firestore {
           'courierPlate', 'packageType', 'packageNote', 'requiredVehicle',
           'pickup', 'dropoff', 'courierLocation', 'distanceKm', 'durationMin',
           'price', 'commission', 'courierEarning', 'status', 'deliveryPin',
+          'pricingMode', 'suggestedPrice', 'maxBudget', 'biddingNote', 'finalPrice',
+          'bidderIds', 'bidAmounts', 'bidUpdatedAtMs', 'bidCount', 'lowestBidAmount',
           'createdAt', 'acceptedAt', 'pickedUpAt', 'deliveredAt', 'updatedAt'
         ]) &&
         isValidId(data.orderId) &&
@@ -214,7 +280,17 @@ service cloud.firestore {
         data.courierEarning is number &&
         data.courierEarning >= 0 &&
         data.courierEarning <= data.price &&
-        data.status in ['searching', 'accepted', 'picked_up', 'delivered', 'cancelled'] &&
+        data.status in ['searching', 'bidding', 'accepted', 'picked_up', 'delivered', 'cancelled'] &&
+        (!('pricingMode' in data) || data.pricingMode in ['fixed', 'bidding']) &&
+        (!('suggestedPrice' in data) || (data.suggestedPrice is number && data.suggestedPrice > 0 && data.suggestedPrice <= 100000)) &&
+        (!('maxBudget' in data) || data.maxBudget == null || (data.maxBudget is number && data.maxBudget >= 10 && data.maxBudget <= 100000)) &&
+        (!('biddingNote' in data) || (data.biddingNote is string && data.biddingNote.size() <= 240)) &&
+        (!('finalPrice' in data) || data.finalPrice == null || (data.finalPrice is number && data.finalPrice >= 10 && data.finalPrice <= 100000)) &&
+        (!('bidderIds' in data) || (data.bidderIds is list && data.bidderIds.size() <= 3 && (data.bidderIds.size() == 0 || data.bidderIds[0] is string))) &&
+        (!('bidAmounts' in data) || (data.bidAmounts is map && data.bidAmounts.size() <= 3)) &&
+        (!('bidUpdatedAtMs' in data) || (data.bidUpdatedAtMs is map && data.bidUpdatedAtMs.size() <= 3)) &&
+        (!('bidCount' in data) || (data.bidCount is number && data.bidCount >= 0 && data.bidCount <= 3)) &&
+        (!('lowestBidAmount' in data) || data.lowestBidAmount == null || (data.lowestBidAmount is number && data.lowestBidAmount >= 10 && data.lowestBidAmount <= 100000)) &&
         data.deliveryPin is string &&
         data.deliveryPin.size() == 4 &&
         data.deliveryPin.matches('^[0-9]{4}$') &&
@@ -241,7 +317,7 @@ service cloud.firestore {
       allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isSignedIn() && (isAdmin() || resource.data.uid == request.auth.uid);
 
-      allow create: if isEmailVerified() &&
+      allow create: if isSignedIn() &&
         isValidId(userId) &&
         isValidUser(incoming(), userId) &&
         incoming().createdAt == request.time &&
@@ -255,7 +331,7 @@ service cloud.firestore {
           )
         );
 
-      allow update: if isEmailVerified() &&
+      allow update: if isSignedIn() &&
         isValidId(userId) &&
         isValidUser(incoming(), userId) &&
         incoming().uid == existing().uid &&
@@ -268,7 +344,7 @@ service cloud.firestore {
             isOwner(userId) &&
             incoming().role in ['customer', 'courier'] &&
             incoming().walletBalance == existing().walletBalance &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'role', 'fcmToken', 'updatedAt'])
+            incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'displayName', 'phone', 'phoneNumber', 'role', 'fcmToken', 'updatedAt'])
           )
         );
 
@@ -280,7 +356,7 @@ service cloud.firestore {
       allow get: if isSignedIn() && isValidId(courierId) && (isOwner(courierId) || isAdmin());
       allow list: if isSignedIn() && (isAdmin() || resource.data.uid == request.auth.uid);
 
-      allow create: if isEmailVerified() &&
+      allow create: if isSignedIn() &&
         isValidId(courierId) &&
         isValidCourier(incoming(), courierId) &&
         incoming().createdAt == request.time &&
@@ -295,7 +371,7 @@ service cloud.firestore {
           )
         );
 
-      allow update: if isEmailVerified() &&
+      allow update: if isSignedIn() &&
         isValidId(courierId) &&
         isValidCourier(incoming(), courierId) &&
         incoming().uid == existing().uid &&
@@ -334,30 +410,60 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(courierId);
     }
 
+    // Collection: /courierLocations/{courierId} (Zero-PII operational proximity index)
+    match /courierLocations/{courierId} {
+      allow get: if isSignedIn() && isValidId(courierId) && (isAdmin() || isOwner(courierId) || existing().isVerified == true);
+      allow list: if isSignedIn() && (isAdmin() || resource.data.isVerified == true);
+
+      allow create: if isSignedIn() &&
+        isValidId(courierId) &&
+        isValidCourierPresence(incoming(), courierId) &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (isOwner(courierId) && isVerifiedCourier() && incoming().isVerified == true)
+        );
+
+      allow update: if isSignedIn() &&
+        isValidId(courierId) &&
+        isValidCourierPresence(incoming(), courierId) &&
+        incoming().uid == existing().uid &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (isOwner(courierId) && isVerifiedCourier() && incoming().isVerified == true && incoming().rating == existing().rating)
+        );
+
+      allow delete: if isAdmin() && isValidId(courierId);
+    }
+
     // Collection: /orders/{orderId}
     match /orders/{orderId} {
       allow get: if isSignedIn() && isValidId(orderId) && (
         isAdmin() ||
         existing().customerId == request.auth.uid ||
         existing().courierId == request.auth.uid ||
-        (existing().status == 'searching' && existing().courierId == null && isVerifiedCourier())
+        ('bidderIds' in existing() && request.auth.uid in existing().bidderIds) ||
+        (existing().status in ['searching', 'bidding'] && existing().courierId == null && isVerifiedCourier())
       );
 
       allow list: if isSignedIn() && (
         isAdmin() ||
         resource.data.customerId == request.auth.uid ||
         resource.data.courierId == request.auth.uid ||
-        (resource.data.status == 'searching' && resource.data.courierId == null && isVerifiedCourier())
+        ('bidderIds' in resource.data && request.auth.uid in resource.data.bidderIds) ||
+        (resource.data.status in ['searching', 'bidding'] && resource.data.courierId == null && isVerifiedCourier())
       );
 
-      allow create: if isEmailVerified() &&
+      allow create: if isSignedIn() &&
         isValidId(orderId) &&
         isValidOrder(incoming(), orderId) &&
         incoming().courierId == null &&
         incoming().courierName == null &&
         incoming().courierPlate == null &&
         incoming().courierLocation == null &&
-        incoming().status == 'searching' &&
+        incoming().status in ['searching', 'bidding'] &&
+        (!('finalPrice' in incoming()) || incoming().finalPrice == null) &&
         incoming().acceptedAt == null &&
         incoming().pickedUpAt == null &&
         incoming().deliveredAt == null &&
@@ -367,11 +473,13 @@ service cloud.firestore {
           isAdmin() ||
           (
             incoming().customerId == request.auth.uid &&
+            (!('bidderIds' in incoming()) || incoming().bidderIds.size() == 0) &&
+            (!('bidCount' in incoming()) || incoming().bidCount == 0) &&
             exists(/databases/$(database)/documents/users/$(request.auth.uid))
           )
         );
 
-      allow update: if isEmailVerified() &&
+      allow update: if isSignedIn() &&
         isValidId(orderId) &&
         isValidOrder(incoming(), orderId) &&
         incoming().orderId == existing().orderId &&
@@ -384,9 +492,6 @@ service cloud.firestore {
         incoming().dropoff == existing().dropoff &&
         incoming().distanceKm == existing().distanceKm &&
         incoming().durationMin == existing().durationMin &&
-        incoming().price == existing().price &&
-        incoming().commission == existing().commission &&
-        incoming().courierEarning == existing().courierEarning &&
         incoming().deliveryPin == existing().deliveryPin &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
@@ -397,11 +502,14 @@ service cloud.firestore {
             existing().status != 'delivered' &&
             existing().status != 'cancelled' &&
             (
-              // Action 1: Verified Courier Accepts Order (Transaction Race-Lock + Vehicle Match)
+              // Action 1: Verified Courier Accepts Fixed-Fare Searching Order (Transaction Race-Lock + Vehicle Match)
               (
                 existing().status == 'searching' &&
                 existing().courierId == null &&
                 incoming().status == 'accepted' &&
+                incoming().price == existing().price &&
+                incoming().commission == existing().commission &&
+                incoming().courierEarning == existing().courierEarning &&
                 incoming().courierId == request.auth.uid &&
                 incoming().courierName is string &&
                 incoming().courierPlate is string &&
@@ -416,6 +524,9 @@ service cloud.firestore {
               (
                 existing().courierId == request.auth.uid &&
                 (existing().status == 'accepted' || existing().status == 'picked_up') &&
+                incoming().price == existing().price &&
+                incoming().commission == existing().commission &&
+                incoming().courierEarning == existing().courierEarning &&
                 incoming().courierLocation != null &&
                 incoming().diff(existing()).affectedKeys().hasOnly(['courierLocation', 'updatedAt'])
               ) ||
@@ -424,6 +535,9 @@ service cloud.firestore {
                 existing().courierId == request.auth.uid &&
                 existing().status == 'accepted' &&
                 incoming().status == 'picked_up' &&
+                incoming().price == existing().price &&
+                incoming().commission == existing().commission &&
+                incoming().courierEarning == existing().courierEarning &&
                 incoming().pickedUpAt == request.time &&
                 incoming().diff(existing()).affectedKeys().hasOnly(['status', 'pickedUpAt', 'updatedAt'])
               ) ||
@@ -432,21 +546,137 @@ service cloud.firestore {
                 existing().courierId == request.auth.uid &&
                 existing().status == 'picked_up' &&
                 incoming().status == 'delivered' &&
+                incoming().price == existing().price &&
+                incoming().commission == existing().commission &&
+                incoming().courierEarning == existing().courierEarning &&
                 incoming().deliveredAt == request.time &&
                 incoming().diff(existing()).affectedKeys().hasOnly(['status', 'deliveredAt', 'updatedAt'])
               ) ||
-              // Action 5: Customer Cancels Searching Order
+              // Action 5: Customer Cancels Searching or Bidding Order
               (
                 existing().customerId == request.auth.uid &&
-                existing().status == 'searching' &&
+                existing().status in ['searching', 'bidding'] &&
                 incoming().status == 'cancelled' &&
+                incoming().price == existing().price &&
+                incoming().commission == existing().commission &&
+                incoming().courierEarning == existing().courierEarning &&
                 incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+              ) ||
+              // Action 6: Verified Courier Submits or Updates Bid on Open Auction (Max 3 Bidders, Atomic Sync)
+              (
+                existing().status == 'bidding' &&
+                existing().courierId == null &&
+                incoming().status == 'bidding' &&
+                incoming().price == existing().price &&
+                incoming().commission == existing().commission &&
+                incoming().courierEarning == existing().courierEarning &&
+                incoming().bidderIds is list &&
+                incoming().bidderIds.size() <= 3 &&
+                request.auth.uid in incoming().bidderIds &&
+                incoming().bidCount == incoming().bidderIds.size() &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'bidderIds', 'bidAmounts', 'bidUpdatedAtMs', 'bidCount', 'lowestBidAmount', 'updatedAt'
+                ]) &&
+                isVerifiedCourierForVehicle(existing().requiredVehicle) &&
+                existsAfter(/databases/$(database)/documents/orders/$(orderId)/bids/$(request.auth.uid))
+              ) ||
+              // Action 7: Customer Accepts Winning Bid & Closes Auction (runTransaction)
+              (
+                existing().customerId == request.auth.uid &&
+                existing().status == 'bidding' &&
+                existing().courierId == null &&
+                incoming().status == 'accepted' &&
+                incoming().courierId is string &&
+                'bidderIds' in existing() &&
+                incoming().courierId in existing().bidderIds &&
+                incoming().courierName is string &&
+                incoming().courierPlate is string &&
+                incoming().finalPrice is number &&
+                incoming().finalPrice >= 10 &&
+                incoming().price == incoming().finalPrice &&
+                incoming().acceptedAt == request.time &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'courierId', 'courierName', 'courierPlate', 'courierLocation',
+                  'finalPrice', 'price', 'commission', 'courierEarning',
+                  'status', 'acceptedAt', 'updatedAt'
+                ])
               )
             )
           )
         );
 
       allow delete: if isAdmin() && isValidId(orderId);
+
+      // Subcollection: /orders/{orderId}/bids/{courierId} (Master Gate + Rival PII Isolation)
+      match /bids/{courierId} {
+        function parentOrder() {
+          return get(/databases/$(database)/documents/orders/$(orderId)).data;
+        }
+
+        allow get: if isSignedIn() && isValidId(orderId) && isValidId(courierId) && (
+          isAdmin() ||
+          isOwner(courierId) ||
+          parentOrder().customerId == request.auth.uid
+        );
+
+        allow list: if isSignedIn() && (
+          isAdmin() ||
+          parentOrder().customerId == request.auth.uid ||
+          resource.data.courierId == request.auth.uid
+        );
+
+        allow create: if isSignedIn() &&
+          isValidId(orderId) &&
+          isValidId(courierId) &&
+          isValidOrderBid(incoming(), orderId, courierId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          (
+            isAdmin() ||
+            (
+              isOwner(courierId) &&
+              incoming().status == 'active' &&
+              parentOrder().status == 'bidding' &&
+              parentOrder().courierId == null &&
+              isVerifiedCourierForVehicle(parentOrder().requiredVehicle) &&
+              (!('bidderIds' in parentOrder()) || parentOrder().bidderIds.size() < 3 || courierId in parentOrder().bidderIds)
+            )
+          );
+
+        allow update: if isSignedIn() &&
+          isValidId(orderId) &&
+          isValidId(courierId) &&
+          isValidOrderBid(incoming(), orderId, courierId) &&
+          incoming().bidId == existing().bidId &&
+          incoming().orderId == existing().orderId &&
+          incoming().courierId == existing().courierId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            isAdmin() ||
+            (
+              // Action 1: Participating courier updates their bid price while auction is open
+              isOwner(courierId) &&
+              existing().status == 'active' &&
+              incoming().status == 'active' &&
+              parentOrder().status == 'bidding' &&
+              parentOrder().courierId == null &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'amount', 'distanceToPickupKm', 'etaMinutes', 'courierLocation', 'updatedAt'
+              ])
+            ) ||
+            (
+              // Action 2: Customer closes auction and marks bid accepted or rejected inside transaction
+              parentOrder().customerId == request.auth.uid &&
+              existing().status == 'active' &&
+              incoming().status in ['accepted', 'rejected'] &&
+              incoming().amount == existing().amount &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            )
+          );
+
+        allow delete: if isAdmin() && isValidId(orderId) && isValidId(courierId);
+      }
     }
 
     // Collection: /admins/{adminId}

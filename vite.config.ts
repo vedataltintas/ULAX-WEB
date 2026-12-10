@@ -6,6 +6,11 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   return {
+    define: {
+      'import.meta.env.VITE_GOOGLE_MAPS_API_KEY': JSON.stringify(
+        'AIzaSyBHwcvZwpeZ5PX1wBhSeA-GQ0S1atX1Lb8',
+      ),
+    },
     plugins: [
       react(),
       tailwindcss(),

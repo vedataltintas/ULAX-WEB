@@ -100,8 +100,8 @@ export function computeDistanceKm(
   return round2(distanceBetween([lat1, lng1], [lat2, lng2]));
 }
 
-export function formatTRY(amount: number): string {
-  return new Intl.NumberFormat('tr-TR', {
+export function formatTRY(amount: number, lang: 'tr' | 'en' = 'tr'): string {
+  return new Intl.NumberFormat(lang === 'en' ? 'en-US' : 'tr-TR', {
     style: 'currency',
     currency: 'TRY',
     minimumFractionDigits: 2,
@@ -109,12 +109,19 @@ export function formatTRY(amount: number): string {
   }).format(amount);
 }
 
-export function formatKm(km: number): string {
-  return `${km.toFixed(1).replace('.', ',')} km`;
+export function formatKm(km: number, lang: 'tr' | 'en' = 'tr'): string {
+  const num = lang === 'en' ? km.toFixed(1) : km.toFixed(1).replace('.', ',');
+  return `${num} km`;
 }
 
-export function formatDurationMin(minutes: number): string {
+export function formatDurationMin(minutes: number, lang: 'tr' | 'en' = 'tr'): string {
   const rounded = Math.max(1, Math.round(minutes));
+  if (lang === 'en') {
+    if (rounded < 60) return `${rounded} min`;
+    const h = Math.floor(rounded / 60);
+    const m = rounded % 60;
+    return m > 0 ? `${h} hr ${m} min` : `${h} hr`;
+  }
   if (rounded < 60) return `${rounded} dk`;
   const h = Math.floor(rounded / 60);
   const m = rounded % 60;

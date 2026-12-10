@@ -20,7 +20,18 @@
           "minLength": 2,
           "maxLength": 100
         },
+        "displayName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
         "phone": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 24,
+          "pattern": "^(\\+?[0-9\\s\\-()]{0,24})$"
+        },
+        "phoneNumber": {
           "type": "string",
           "minLength": 0,
           "maxLength": 24,
@@ -219,7 +230,42 @@
         },
         "status": {
           "type": "string",
-          "enum": ["searching", "accepted", "picked_up", "delivered", "cancelled"]
+          "enum": ["searching", "bidding", "accepted", "picked_up", "delivered", "cancelled"]
+        },
+        "pricingMode": {
+          "type": "string",
+          "enum": ["fixed", "bidding"]
+        },
+        "suggestedPrice": {
+          "type": "number"
+        },
+        "maxBudget": {
+          "type": "number"
+        },
+        "biddingNote": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "finalPrice": {
+          "type": "number"
+        },
+        "bidderIds": {
+          "type": "array",
+          "description": "Strictly bounded array of up to 3 participating courier UIDs"
+        },
+        "bidAmounts": {
+          "type": "object",
+          "description": "Zero-PII map of participating courier UID to latest bid amount in TRY (max 3 entries)"
+        },
+        "bidUpdatedAtMs": {
+          "type": "object",
+          "description": "Map of participating courier UID to latest bid timestamp in ms for tie-breaking (max 3 entries)"
+        },
+        "bidCount": {
+          "type": "number"
+        },
+        "lowestBidAmount": {
+          "type": "number"
         },
         "deliveryPin": {
           "type": "string",
@@ -275,6 +321,131 @@
         "updatedAt"
       ]
     },
+    "OrderBid": {
+      "title": "OrderBid",
+      "description": "Individual courier bid stored under /orders/{orderId}/bids/{courierId}; strictly readable only by order owner, bid owner, or admin",
+      "type": "object",
+      "properties": {
+        "bidId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "orderId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "courierId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "courierMaskedName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "courierFullName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "courierPlate": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 20,
+          "pattern": "^[A-Z0-9\\s\\-]+$"
+        },
+        "courierRating": {
+          "type": "number"
+        },
+        "vehicleType": {
+          "type": "string",
+          "enum": ["moto", "panel_van"]
+        },
+        "distanceToPickupKm": {
+          "type": "number"
+        },
+        "etaMinutes": {
+          "type": "number"
+        },
+        "amount": {
+          "type": "number"
+        },
+        "courierLocation": {
+          "type": "object",
+          "description": "Courier location map { geopoint, geohash }"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "accepted", "rejected"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "bidId",
+        "orderId",
+        "courierId",
+        "courierMaskedName",
+        "courierFullName",
+        "courierPlate",
+        "courierRating",
+        "vehicleType",
+        "distanceToPickupKm",
+        "etaMinutes",
+        "amount",
+        "courierLocation",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CourierPresence": {
+      "title": "CourierPresence",
+      "description": "Zero-PII operational courier proximity index for nearest-3 auction filtering",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "vehicleType": {
+          "type": "string",
+          "enum": ["moto", "panel_van"]
+        },
+        "isOnline": {
+          "type": "boolean"
+        },
+        "isVerified": {
+          "type": "boolean"
+        },
+        "rating": {
+          "type": "number"
+        },
+        "location": {
+          "type": "object",
+          "description": "Courier GeoLocation map { geopoint, geohash }"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "vehicleType", "isOnline", "isVerified", "rating", "location", "updatedAt"]
+    },
     "Admin": {
       "title": "Admin",
       "description": "Explicit admin allowlist record",
@@ -308,9 +479,17 @@
       "schema": { "$ref": "#/entities/Courier" },
       "description": "Courier operational state, vehicle credentials, verification gate (isVerified), and GeoHash location."
     },
+    "/courierLocations/{courierId}": {
+      "schema": { "$ref": "#/entities/CourierPresence" },
+      "description": "Zero-PII courier proximity index used to rank the 3 nearest online verified couriers for live auctions."
+    },
     "/orders/{orderId}": {
       "schema": { "$ref": "#/entities/Order" },
-      "description": "Delivery orders with pickup GeoHash for 5km proximity discovery, transaction-protected acceptance, and delivery PIN."
+      "description": "Delivery orders supporting fixed-fare dispatch and live nearest-3 courier bidding with transactional acceptance."
+    },
+    "/orders/{orderId}/bids/{courierId}": {
+      "schema": { "$ref": "#/entities/OrderBid" },
+      "description": "Courier bids for an order auction; isolated so couriers only read their own bid while customers compare up to 3 bids."
     },
     "/admins/{adminId}": {
       "schema": { "$ref": "#/entities/Admin" },

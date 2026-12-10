@@ -3,7 +3,15 @@ import { GeoPoint, Timestamp } from 'firebase/firestore';
 export type UserRole = 'customer' | 'courier' | 'admin';
 export type VehicleType = 'moto' | 'panel_van';
 export type PackageType = 'envelope' | 'small_box' | 'pallet';
-export type OrderStatus = 'searching' | 'accepted' | 'picked_up' | 'delivered' | 'cancelled';
+export type PricingMode = 'fixed' | 'bidding';
+export type OrderStatus =
+  | 'searching'
+  | 'bidding'
+  | 'accepted'
+  | 'picked_up'
+  | 'delivered'
+  | 'cancelled';
+export type BidStatus = 'active' | 'accepted' | 'rejected';
 export type VerificationStatus = 'pending' | 'under_review' | 'approved' | 'rejected';
 
 export type CourierDocumentKey =
@@ -51,7 +59,9 @@ export interface UserProfile {
   uid: string;
   role: UserRole;
   fullName: string;
+  displayName?: string;
   phone: string;
+  phoneNumber?: string;
   email: string;
   walletBalance: number;
   fcmToken?: string | null;
@@ -69,11 +79,44 @@ export interface CourierProfile {
   documentRef: string;
   isOnline: boolean;
   isVerified: boolean;
+  rating?: number;
   verificationStatus?: VerificationStatus;
   rejectionReason?: string;
   adminNotice?: string;
   documents?: CourierDocuments;
   location: GeoLocationData;
+  createdAt: Timestamp | null;
+  updatedAt: Timestamp | null;
+}
+
+/**
+ * Zero-PII courier operational proximity record stored in /courierLocations/{uid}
+ * for computing the nearest-3 courier eligibility without exposing phone/docs.
+ */
+export interface CourierPresence {
+  uid: string;
+  vehicleType: VehicleType;
+  isOnline: boolean;
+  isVerified: boolean;
+  rating: number;
+  location: GeoLocationData;
+  updatedAt: Timestamp | null;
+}
+
+export interface OrderBid {
+  bidId: string;
+  orderId: string;
+  courierId: string;
+  courierMaskedName: string;
+  courierFullName: string;
+  courierPlate: string;
+  courierRating: number;
+  vehicleType: VehicleType;
+  distanceToPickupKm: number;
+  etaMinutes: number;
+  amount: number;
+  courierLocation: GeoLocationData;
+  status: BidStatus;
   createdAt: Timestamp | null;
   updatedAt: Timestamp | null;
 }
@@ -90,6 +133,13 @@ export function getCourierDocuments(courier: CourierProfile): CourierDocuments {
     criminalRecordUrl: courier.documents?.criminalRecordUrl ?? '',
     commercialCertificateUrl: courier.documents?.commercialCertificateUrl ?? '',
   };
+}
+
+export function maskCourierName(fullName: string): string {
+  const parts = fullName.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'ULAX K.';
+  if (parts.length === 1) return parts[0];
+  return `${parts[0]} ${parts[parts.length - 1][0].toUpperCase()}.`;
 }
 
 export interface OrderRecord {
@@ -112,6 +162,16 @@ export interface OrderRecord {
   courierEarning: number;
   status: OrderStatus;
   deliveryPin: string;
+  pricingMode?: PricingMode;
+  suggestedPrice?: number;
+  maxBudget?: number | null;
+  biddingNote?: string;
+  finalPrice?: number | null;
+  bidderIds?: string[];
+  bidAmounts?: Record<string, number>;
+  bidUpdatedAtMs?: Record<string, number>;
+  bidCount?: number;
+  lowestBidAmount?: number | null;
   createdAt: Timestamp | null;
   acceptedAt: Timestamp | null;
   pickedUpAt: Timestamp | null;
@@ -196,18 +256,69 @@ export const PACKAGE_LABELS: Record<PackageType, { title: string; subtitle: stri
   },
 };
 
+export function getPackageLabels(
+  lang: 'tr' | 'en'
+): Record<PackageType, { title: string; subtitle: string; vehicle: VehicleType; maxWeight: string }> {
+  if (lang === 'en') {
+    return {
+      envelope: {
+        title: 'Envelope / Document',
+        subtitle: 'Contracts, invoices, keys, or small envelopes',
+        vehicle: 'moto',
+        maxWeight: 'Up to 2 kg',
+      },
+      small_box: {
+        title: 'Small Box',
+        subtitle: 'E-commerce parcel, electronics, or medium box',
+        vehicle: 'moto',
+        maxWeight: 'Up to 15 kg',
+      },
+      pallet: {
+        title: 'Panel Van / Pallet',
+        subtitle: 'Large boxes, commercial freight, and heavy loads',
+        vehicle: 'panel_van',
+        maxWeight: 'Up to 750 kg',
+      },
+    };
+  }
+  return PACKAGE_LABELS;
+}
+
 export const VEHICLE_LABELS: Record<VehicleType, string> = {
   moto: 'Moto Kurye',
   panel_van: 'Panel Van',
 };
 
+export function getVehicleLabels(lang: 'tr' | 'en'): Record<VehicleType, string> {
+  return lang === 'en'
+    ? { moto: 'Moto Courier', panel_van: 'Panel Van' }
+    : VEHICLE_LABELS;
+}
+
 export const STATUS_META: Record<OrderStatus, { label: string; colorClass: string; stepIndex: number }> = {
   searching: { label: 'Kurye Aranıyor', colorClass: 'text-amber-700', stepIndex: 0 },
+  bidding: { label: 'İhalede (Teklif Toplanıyor)', colorClass: 'text-blue-700', stepIndex: 0 },
   accepted: { label: 'Kurye Yolda', colorClass: 'text-blue-700', stepIndex: 1 },
   picked_up: { label: 'Paket Teslim Alındı', colorClass: 'text-indigo-700', stepIndex: 2 },
   delivered: { label: 'Teslim Edildi', colorClass: 'text-emerald-700', stepIndex: 3 },
   cancelled: { label: 'İptal Edildi', colorClass: 'text-red-700', stepIndex: -1 },
 };
+
+export function getStatusMeta(
+  lang: 'tr' | 'en'
+): Record<OrderStatus, { label: string; colorClass: string; stepIndex: number }> {
+  if (lang === 'en') {
+    return {
+      searching: { label: 'Finding Courier', colorClass: 'text-amber-700', stepIndex: 0 },
+      bidding: { label: 'In Auction (Receiving Bids)', colorClass: 'text-blue-700', stepIndex: 0 },
+      accepted: { label: 'Courier En Route', colorClass: 'text-blue-700', stepIndex: 1 },
+      picked_up: { label: 'Package Picked Up', colorClass: 'text-indigo-700', stepIndex: 2 },
+      delivered: { label: 'Delivered', colorClass: 'text-emerald-700', stepIndex: 3 },
+      cancelled: { label: 'Cancelled', colorClass: 'text-red-700', stepIndex: -1 },
+    };
+  }
+  return STATUS_META;
+}
 
 export const VERIFICATION_STATUS_META: Record<
   VerificationStatus,
@@ -219,6 +330,20 @@ export const VERIFICATION_STATUS_META: Record<
   rejected: { label: 'Reddedildi', colorClass: 'text-red-700' },
 };
 
+export function getVerificationStatusMeta(
+  lang: 'tr' | 'en'
+): Record<VerificationStatus, { label: string; colorClass: string }> {
+  if (lang === 'en') {
+    return {
+      pending: { label: 'Docs Pending', colorClass: 'text-slate-600' },
+      under_review: { label: 'Under Review', colorClass: 'text-amber-700' },
+      approved: { label: 'Approved', colorClass: 'text-emerald-700' },
+      rejected: { label: 'Rejected', colorClass: 'text-red-700' },
+    };
+  }
+  return VERIFICATION_STATUS_META;
+}
+
 export interface RequiredDocSpec {
   key: CourierDocumentKey;
   title: string;
@@ -227,7 +352,52 @@ export interface RequiredDocSpec {
   accept: string;
 }
 
-export function getRequiredCourierDocs(vehicleType: VehicleType): RequiredDocSpec[] {
+export function getRequiredCourierDocs(
+  vehicleType: VehicleType,
+  lang: 'tr' | 'en' = 'tr'
+): RequiredDocSpec[] {
+  if (lang === 'en') {
+    return [
+      {
+        key: 'driverLicenseUrl',
+        title: "Driver's License",
+        description:
+          vehicleType === 'moto'
+            ? 'Clear front/back photo of your A1 or A2 motorcycle license'
+            : 'Clear photo of your Class B license and SRC4 commercial certificate',
+        required: true,
+        accept: 'image/*,application/pdf',
+      },
+      {
+        key: 'vehicleRegistrationUrl',
+        title: 'Vehicle Registration',
+        description: 'Readable photo of vehicle registration showing plate and VIN',
+        required: true,
+        accept: 'image/*,application/pdf',
+      },
+      {
+        key: 'criminalRecordUrl',
+        title: 'Criminal Record Certificate',
+        description: 'Recent official barcoded criminal record document (PDF or screenshot)',
+        required: true,
+        accept: 'application/pdf,image/*',
+      },
+      {
+        key: 'commercialCertificateUrl',
+        title:
+          vehicleType === 'panel_van'
+            ? 'K1 Commercial Permit / Tax Certificate'
+            : 'P1 Courier Permit / Tax Certificate',
+        description:
+          vehicleType === 'panel_van'
+            ? 'Required K1 commercial transport permit or tax certificate for panel vans'
+            : 'Moto courier P1 permit or sole-proprietor tax certificate (optional)',
+        required: vehicleType === 'panel_van',
+        accept: 'application/pdf,image/*',
+      },
+    ];
+  }
+
   return [
     {
       key: 'driverLicenseUrl',

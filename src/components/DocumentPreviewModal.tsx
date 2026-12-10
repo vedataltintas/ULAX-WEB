@@ -7,7 +7,9 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { VEHICLE_LABELS, VehicleType } from '../types/logistics';
+import { useLanguage } from '../context/LanguageContext';
+import { Language } from '../lib/i18n';
+import { getVehicleLabels, VehicleType } from '../types/logistics';
 
 export interface DocumentPreviewMeta {
   fullName: string;
@@ -33,15 +35,18 @@ function isPdfUrl(url: string): boolean {
 function DemoOfficialDocumentSvg({
   url,
   meta,
+  lang,
 }: {
   url: string;
   meta?: DocumentPreviewMeta;
+  lang: Language;
 }) {
   const name = (meta?.fullName || 'ULAX KURYE').toUpperCase();
   const plate = (meta?.plateNumber || '16 ULA 101').toUpperCase();
   const license = (meta?.licenseClass || 'A2').toUpperCase();
   const docRef = (meta?.documentRef || 'ULX-2026-0001').toUpperCase();
-  const vehicle = meta ? VEHICLE_LABELS[meta.vehicleType] : 'Moto Kurye';
+  const vehicleLabels = getVehicleLabels(lang);
+  const vehicle = meta ? vehicleLabels[meta.vehicleType] : vehicleLabels.moto;
 
   if (url.startsWith('demo://driver-license/')) {
     return (
@@ -299,6 +304,7 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
   courierMeta,
   onClose,
 }) => {
+  const { lang, t } = useLanguage();
   const [zoom, setZoom] = useState(1);
   const [imgError, setImgError] = useState(false);
 
@@ -348,7 +354,7 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setZoom((z) => Math.max(0.5, Number((z - 0.25).toFixed(2))))}
-                  title="Uzaklaştır"
+                  title={t.docZoomOut}
                   className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-200 rounded-md transition-colors"
                 >
                   <ZoomOut className="w-4 h-4" />
@@ -359,7 +365,7 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setZoom((z) => Math.min(2.5, Number((z + 0.25).toFixed(2))))}
-                  title="Yakınlaştır"
+                  title={t.docZoomIn}
                   className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-200 rounded-md transition-colors"
                 >
                   <ZoomIn className="w-4 h-4" />
@@ -367,7 +373,7 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setZoom(1)}
-                  title="Sıfırla"
+                  title={t.docResetZoom}
                   className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-200 rounded-md transition-colors"
                 >
                   <RotateCcw className="w-4 h-4" />
@@ -383,14 +389,14 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-50 rounded-md transition-colors ml-1"
               >
                 <ExternalLink className="w-3.5 h-3.5" />
-                Aç
+                {t.open}
               </a>
             )}
 
             <button
               type="button"
               onClick={onClose}
-              aria-label="Kapat"
+              aria-label={t.close}
               className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-200 rounded-md transition-colors ml-1"
             >
               <X className="w-4 h-4" />
@@ -405,7 +411,7 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
               className="transition-transform origin-center"
               style={{ transform: `scale(${zoom})` }}
             >
-              <DemoOfficialDocumentSvg url={url} meta={courierMeta} />
+              <DemoOfficialDocumentSvg url={url} meta={courierMeta} lang={lang} />
             </div>
           ) : isPdf ? (
             <div className="w-full space-y-3">
@@ -417,7 +423,7 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
               <div className="flex items-center justify-between text-xs text-slate-600">
                 <span className="flex items-center gap-1.5">
                   <FileText className="w-4 h-4 text-slate-500" />
-                  PDF belgesi tarayıcı görüntüleyicide açıldı.
+                  {t.docPdfOpened}
                 </span>
                 <a
                   href={url}
@@ -425,19 +431,15 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
                   rel="noopener noreferrer"
                   className="font-semibold text-blue-700 hover:underline"
                 >
-                  PDF dosyasını indir / yeni sekmede aç
+                  {t.docPdfDownload}
                 </a>
               </div>
             </div>
           ) : imgError ? (
             <div className="text-center space-y-2 max-w-sm">
               <FileText className="w-8 h-8 text-slate-400 mx-auto" />
-              <div className="text-sm font-semibold text-slate-800">
-                Görsel önizlemesi yüklenemedi
-              </div>
-              <p className="text-xs text-slate-500">
-                Dosya bağlantısını yeni sekmede açarak inceleyebilirsiniz.
-              </p>
+              <div className="text-sm font-semibold text-slate-800">{t.docPreviewFailed}</div>
+              <p className="text-xs text-slate-500">{t.docPreviewFailedHint}</p>
               <a
                 href={url}
                 target="_blank"
@@ -445,7 +447,7 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
                 className="inline-flex items-center gap-1.5 px-3 py-2 bg-slate-900 text-white text-xs font-semibold rounded-lg"
               >
                 <ExternalLink className="w-3.5 h-3.5" />
-                Belgeyi Aç
+                {t.docOpenBtn}
               </a>
             </div>
           ) : (

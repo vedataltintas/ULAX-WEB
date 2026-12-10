@@ -1,10 +1,14 @@
 import React, { useEffect, useRef } from 'react';
 import { useMap, useMapsLibrary } from '@vis.gl/react-google-maps';
+import { computeDistanceKm } from '../lib/pricing';
 import { LatLngLiteral } from '../types/logistics';
+
+export const FALLBACK_ROAD_FACTOR = 1.3;
 
 export interface RouteComputedResult {
   distanceKm: number;
   durationMin: number;
+  isFallback?: boolean;
 }
 
 interface RoutePolylineLayerProps {
@@ -23,9 +27,21 @@ function keyOf(pt: LatLngLiteral | null): string {
   return `${pt.lat.toFixed(6)},${pt.lng.toFixed(6)}`;
 }
 
+function buildFallbackRouteMetrics(
+  origin: LatLngLiteral,
+  destination: LatLngLiteral
+): RouteComputedResult {
+  const straightKm = computeDistanceKm(origin.lat, origin.lng, destination.lat, destination.lng);
+  const distanceKm = Math.max(0.8, Number((straightKm * FALLBACK_ROAD_FACTOR).toFixed(2)));
+  const durationMin = Math.max(5, Math.round(distanceKm * 2.8));
+  return { distanceKm, durationMin, isFallback: true };
+}
+
 /**
  * Renders driving route polylines using the modern Google Maps Routes library
  * (`Route.computeRoutes` + `createPolylines()`).
+ * Automatically falls back to haversine x 1.3 road factor without surfacing UI errors
+ * if Google Routes API is unavailable or times out.
  */
 export const RoutePolylineLayer: React.FC<RoutePolylineLayerProps> = ({
   origin,
@@ -60,7 +76,7 @@ export const RoutePolylineLayer: React.FC<RoutePolylineLayerProps> = ({
   const destinationKey = keyOf(destination);
 
   useEffect(() => {
-    if (!originKey || !destinationKey) {
+    if (!originKey || !destinationKey || !originRef.current || !destinationRef.current) {
       polylinesRef.current.forEach((p) => p.setMap(null));
       polylinesRef.current = [];
       lastFetchedKeyRef.current = null;
@@ -70,8 +86,50 @@ export const RoutePolylineLayer: React.FC<RoutePolylineLayerProps> = ({
       return;
     }
 
-    if (!routesLib || !map) {
+    const applyFallbackRoute = (reason: string, err?: unknown) => {
+      if (err !== undefined) {
+        console.error(`[ULAX Google Routes API] ${reason}:`, err);
+      } else {
+        console.error(`[ULAX Google Routes API] ${reason}`);
+      }
+      const orig = originRef.current;
+      const dest = destinationRef.current;
+      if (!orig || !dest) return;
+
       polylinesRef.current.forEach((p) => p.setMap(null));
+      polylinesRef.current = [];
+
+      if (map && typeof google !== 'undefined' && google.maps?.Polyline) {
+        const fallbackLine = new google.maps.Polyline({
+          path: [orig, dest],
+          geodesic: true,
+          strokeColor,
+          strokeOpacity: 0.75,
+          strokeWeight: 4,
+        });
+        fallbackLine.setMap(map);
+        polylinesRef.current = [fallbackLine];
+
+        if (google.maps.LatLngBounds) {
+          const bounds = new google.maps.LatLngBounds();
+          bounds.extend(orig);
+          bounds.extend(dest);
+          map.fitBounds(bounds, { top: 48, right: 48, bottom: 48, left: 48 });
+        }
+      }
+
+      onRouteErrorRef.current?.(null);
+      onRouteLoadingRef.current?.(false);
+      onRouteComputedRef.current?.(buildFallbackRouteMetrics(orig, dest));
+    };
+
+    if (!routesLib || !map) {
+      // Immediately supply haversine x 1.3 fallback if Google Routes library isn't available yet
+      const orig = originRef.current;
+      const dest = destinationRef.current;
+      onRouteErrorRef.current?.(null);
+      onRouteLoadingRef.current?.(false);
+      onRouteComputedRef.current?.(buildFallbackRouteMetrics(orig, dest));
       return;
     }
 
@@ -96,8 +154,8 @@ export const RoutePolylineLayer: React.FC<RoutePolylineLayerProps> = ({
       lastFetchedKeyRef.current = null;
 
       const request: google.maps.routes.ComputeRoutesRequest = {
-        origin: originRef.current!,
-        destination: destinationRef.current!,
+        origin: originRef.current,
+        destination: destinationRef.current,
         travelMode: 'DRIVING',
         fields: ['path', 'distanceMeters', 'durationMillis', 'viewport'],
       };
@@ -109,7 +167,14 @@ export const RoutePolylineLayer: React.FC<RoutePolylineLayerProps> = ({
     onRouteErrorRef.current?.(null);
     onRouteLoadingRef.current?.(true);
 
-    activePromise
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      window.setTimeout(
+        () => reject(new Error('Google Routes API zaman aşımına uğradı.')),
+        4500
+      );
+    });
+
+    Promise.race([activePromise, timeoutPromise])
       .then(({ routes }) => {
         if (cancelled) return;
         if (inFlightRef.current?.key === requestKey) {
@@ -119,7 +184,7 @@ export const RoutePolylineLayer: React.FC<RoutePolylineLayerProps> = ({
         onRouteLoadingRef.current?.(false);
 
         if (!routes || routes.length === 0) {
-          onRouteErrorRef.current?.('Bu iki nokta arasında araç rotası bulunamadı.');
+          applyFallbackRoute('Rota sonucu boş döndü, kuş uçuşu x 1.3 yedeği kullanılıyor.');
           return;
         }
 
@@ -141,7 +206,7 @@ export const RoutePolylineLayer: React.FC<RoutePolylineLayerProps> = ({
 
         const distanceKm = Math.max(0.5, (primaryRoute.distanceMeters ?? 1000) / 1000);
         const durationMin = Math.max(1, (primaryRoute.durationMillis ?? 300000) / 60000);
-        onRouteComputedRef.current?.({ distanceKm, durationMin });
+        onRouteComputedRef.current?.({ distanceKm, durationMin, isFallback: false });
       })
       .catch((err: unknown) => {
         if (cancelled) return;
@@ -149,11 +214,7 @@ export const RoutePolylineLayer: React.FC<RoutePolylineLayerProps> = ({
           inFlightRef.current = null;
         }
         lastFetchedKeyRef.current = requestKey;
-        onRouteLoadingRef.current?.(false);
-        console.error('Route.computeRoutes hatası:', err);
-        onRouteErrorRef.current?.(
-          'Rota bilgisi hesaplanamadı. Lütfen ağ bağlantınızı veya Google Maps Routes API ayarlarını kontrol edin.'
-        );
+        applyFallbackRoute('Route.computeRoutes başarısız oldu, kuş uçuşu x 1.3 yedeği kullanılıyor', err);
       });
 
     return () => {

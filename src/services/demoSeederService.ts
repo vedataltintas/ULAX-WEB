@@ -1,6 +1,7 @@
 import {
   doc,
   GeoPoint,
+  runTransaction,
   serverTimestamp,
   updateDoc,
   writeBatch,
@@ -11,7 +12,7 @@ import {
   computeDistanceMeters,
   computeGeohash,
 } from '../lib/pricing';
-import { VehicleType } from '../types/logistics';
+import { maskCourierName, OrderRecord, VehicleType } from '../types/logistics';
 
 export type DemoPersonaId = 'demo_customer_1' | 'demo_courier_moto_1' | 'demo_courier_van_1';
 
@@ -91,6 +92,7 @@ const DEMO_COURIERS = [
     verificationStatus: 'approved' as const,
     rejectionReason: '',
     adminNotice: 'Hesabınız onaylandı, iş almaya başlayabilirsiniz!',
+    rating: 4.9,
   },
   {
     uid: 'demo_courier_moto_2',
@@ -107,6 +109,7 @@ const DEMO_COURIERS = [
     verificationStatus: 'approved' as const,
     rejectionReason: '',
     adminNotice: 'Hesabınız onaylandı, iş almaya başlayabilirsiniz!',
+    rating: 4.8,
   },
   {
     uid: 'demo_courier_van_1',
@@ -123,6 +126,7 @@ const DEMO_COURIERS = [
     verificationStatus: 'approved' as const,
     rejectionReason: '',
     adminNotice: 'Hesabınız onaylandı, iş almaya başlayabilirsiniz!',
+    rating: 4.9,
   },
   {
     uid: 'demo_courier_van_2',
@@ -139,6 +143,7 @@ const DEMO_COURIERS = [
     verificationStatus: 'approved' as const,
     rejectionReason: '',
     adminNotice: 'Hesabınız onaylandı, iş almaya başlayabilirsiniz!',
+    rating: 4.7,
   },
   {
     uid: 'demo_courier_review_1',
@@ -155,6 +160,7 @@ const DEMO_COURIERS = [
     verificationStatus: 'under_review' as const,
     rejectionReason: '',
     adminNotice: '',
+    rating: 4.8,
   },
 ];
 
@@ -209,6 +215,49 @@ const DEMO_ORDERS = [
   },
 ];
 
+const DEMO_AUCTIONS = [
+  {
+    orderId: 'demo_auction_moto_1',
+    customerId: 'demo_customer_1',
+    customerName: 'Selin Karaca',
+    packageType: 'small_box' as const,
+    packageNote: 'Kırılabilir butik pasta kutusu — özenli ve hızlı taşıma rica olunur.',
+    biddingNote: '15 dakika içinde teslim alabilecek en uygun fiyatlı moto kuryeyi seçeceğim.',
+    pickupAddress: 'Altıparmak Caddesi No:28, Osmangazi, Bursa',
+    pickupLat: 40.194,
+    pickupLng: 29.0555,
+    dropoffAddress: 'Podyumpark Yaşam Merkezi, Nilüfer, Bursa',
+    dropoffLat: 40.2202,
+    dropoffLng: 28.9995,
+    distanceKm: 5.8,
+    durationMin: 16,
+    deliveryPin: '5392',
+    maxBudget: 240,
+    initialBidderUid: 'demo_courier_moto_2',
+    initialBidDelta: -10,
+  },
+  {
+    orderId: 'demo_auction_van_1',
+    customerId: 'demo_customer_1',
+    customerName: 'Selin Karaca',
+    packageType: 'pallet' as const,
+    packageNote: '3 adet ticari fuar stand kolisi — kapalı kasa araç gereklidir.',
+    biddingNote: 'Yükleme ekibimiz hazır, en iyi teklifi veren van kuryeye hemen onay vereceğim.',
+    pickupAddress: 'Ataevler Magazin Outlet Yanı, Nilüfer, Bursa',
+    pickupLat: 40.2245,
+    pickupLng: 28.972,
+    dropoffAddress: 'Özlüce Bulvarı İş Merkezi No:14, Nilüfer, Bursa',
+    dropoffLat: 40.2065,
+    dropoffLng: 28.938,
+    distanceKm: 4.8,
+    durationMin: 14,
+    deliveryPin: '8147',
+    maxBudget: 690,
+    initialBidderUid: 'demo_courier_van_2',
+    initialBidDelta: -25,
+  },
+];
+
 export interface SeedResult {
   usersCount: number;
   couriersCount: number;
@@ -217,7 +266,7 @@ export interface SeedResult {
 
 /**
  * Resets and seeds the Bursa Osmangazi & Nilüfer demo scenario atomically
- * using Firestore writeBatch (2 customers, 4 verified online couriers, 3 searching orders).
+ * using Firestore writeBatch (customers, verified couriers, courierLocations, fixed orders, and live auctions).
  */
 export async function seedOrResetDemoScenario(): Promise<SeedResult> {
   // Step 1: Remove any prior demo docs so fresh serverTimestamp() createdAt passes strict rules
@@ -228,9 +277,16 @@ export async function seedOrResetDemoScenario(): Promise<SeedResult> {
     }
     for (const c of DEMO_COURIERS) {
       cleanupBatch.delete(doc(db, 'couriers', c.uid));
+      cleanupBatch.delete(doc(db, 'courierLocations', c.uid));
     }
     for (const o of DEMO_ORDERS) {
       cleanupBatch.delete(doc(db, 'orders', o.orderId));
+    }
+    for (const a of DEMO_AUCTIONS) {
+      cleanupBatch.delete(doc(db, 'orders', a.orderId));
+      for (const c of DEMO_COURIERS) {
+        cleanupBatch.delete(doc(db, 'orders', a.orderId, 'bids', c.uid));
+      }
     }
     await cleanupBatch.commit();
   } catch (error) {
@@ -256,6 +312,10 @@ export async function seedOrResetDemoScenario(): Promise<SeedResult> {
     }
 
     for (const c of DEMO_COURIERS) {
+      const geoLoc = {
+        geopoint: new GeoPoint(c.lat, c.lng),
+        geohash: computeGeohash(c.lat, c.lng),
+      };
       seedBatch.set(doc(db, 'couriers', c.uid), {
         uid: c.uid,
         fullName: c.fullName,
@@ -269,19 +329,29 @@ export async function seedOrResetDemoScenario(): Promise<SeedResult> {
         verificationStatus: c.verificationStatus,
         rejectionReason: c.rejectionReason,
         adminNotice: c.adminNotice,
+        rating: c.rating,
         documents: {
           driverLicenseUrl: `demo://driver-license/${c.uid}`,
           vehicleRegistrationUrl: `demo://vehicle-registration/${c.uid}`,
           criminalRecordUrl: `demo://criminal-record/${c.uid}`,
           commercialCertificateUrl: `demo://commercial-cert/${c.uid}`,
         },
-        location: {
-          geopoint: new GeoPoint(c.lat, c.lng),
-          geohash: computeGeohash(c.lat, c.lng),
-        },
+        location: geoLoc,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+
+      if (c.isVerified) {
+        seedBatch.set(doc(db, 'courierLocations', c.uid), {
+          uid: c.uid,
+          vehicleType: c.vehicleType,
+          isOnline: c.isOnline,
+          isVerified: true,
+          rating: c.rating,
+          location: geoLoc,
+          updatedAt: serverTimestamp(),
+        });
+      }
     }
 
     for (const o of DEMO_ORDERS) {
@@ -311,6 +381,8 @@ export async function seedOrResetDemoScenario(): Promise<SeedResult> {
         price: pricing.totalPrice,
         commission: pricing.commission,
         courierEarning: pricing.courierEarning,
+        pricingMode: 'fixed',
+        suggestedPrice: pricing.totalPrice,
         status: 'searching',
         deliveryPin: o.deliveryPin,
         createdAt: serverTimestamp(),
@@ -321,12 +393,89 @@ export async function seedOrResetDemoScenario(): Promise<SeedResult> {
       });
     }
 
+    const seedTimeMs = Date.now();
+    for (const a of DEMO_AUCTIONS) {
+      const pricing = calculateDeliveryPrice(a.packageType, a.distanceKm);
+      const rival = DEMO_COURIERS.find((c) => c.uid === a.initialBidderUid)!;
+      const initialBidAmount = Math.max(50, Number((pricing.totalPrice + a.initialBidDelta).toFixed(2)));
+      const rivalDistKm = Number(
+        (computeDistanceMeters(rival.lat, rival.lng, a.pickupLat, a.pickupLng) / 1000).toFixed(2)
+      );
+      const rivalSpeed = rival.vehicleType === 'moto' ? 28 : 22;
+      const rivalEta = Math.max(3, Math.round((rivalDistKm / rivalSpeed) * 60 + 2));
+
+      seedBatch.set(doc(db, 'orders', a.orderId), {
+        orderId: a.orderId,
+        customerId: a.customerId,
+        customerName: a.customerName,
+        courierId: null,
+        courierName: null,
+        courierPlate: null,
+        packageType: a.packageType,
+        packageNote: a.packageNote,
+        requiredVehicle: pricing.requiredVehicle,
+        pickup: {
+          address: a.pickupAddress,
+          geopoint: new GeoPoint(a.pickupLat, a.pickupLng),
+          geohash: computeGeohash(a.pickupLat, a.pickupLng),
+        },
+        dropoff: {
+          address: a.dropoffAddress,
+          geopoint: new GeoPoint(a.dropoffLat, a.dropoffLng),
+        },
+        courierLocation: null,
+        distanceKm: a.distanceKm,
+        durationMin: a.durationMin,
+        price: pricing.totalPrice,
+        commission: pricing.commission,
+        courierEarning: pricing.courierEarning,
+        pricingMode: 'bidding',
+        suggestedPrice: pricing.totalPrice,
+        maxBudget: a.maxBudget,
+        biddingNote: a.biddingNote,
+        finalPrice: null,
+        bidderIds: [rival.uid],
+        bidAmounts: { [rival.uid]: initialBidAmount },
+        bidUpdatedAtMs: { [rival.uid]: seedTimeMs },
+        bidCount: 1,
+        lowestBidAmount: initialBidAmount,
+        status: 'bidding',
+        deliveryPin: a.deliveryPin,
+        createdAt: serverTimestamp(),
+        acceptedAt: null,
+        pickedUpAt: null,
+        deliveredAt: null,
+        updatedAt: serverTimestamp(),
+      });
+
+      seedBatch.set(doc(db, 'orders', a.orderId, 'bids', rival.uid), {
+        bidId: rival.uid,
+        orderId: a.orderId,
+        courierId: rival.uid,
+        courierMaskedName: maskCourierName(rival.fullName),
+        courierFullName: rival.fullName,
+        courierPlate: rival.plateNumber,
+        courierRating: rival.rating,
+        vehicleType: rival.vehicleType,
+        distanceToPickupKm: rivalDistKm,
+        etaMinutes: rivalEta,
+        amount: initialBidAmount,
+        courierLocation: {
+          geopoint: new GeoPoint(rival.lat, rival.lng),
+          geohash: computeGeohash(rival.lat, rival.lng),
+        },
+        status: 'active',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
     await seedBatch.commit();
 
     return {
       usersCount: DEMO_USERS.length,
       couriersCount: DEMO_COURIERS.length,
-      ordersCount: DEMO_ORDERS.length,
+      ordersCount: DEMO_ORDERS.length + DEMO_AUCTIONS.length,
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, 'demo_seed_batch');
@@ -394,5 +543,109 @@ export async function simulateRivalCourierClaim(
     return { rivalName: rival.fullName, rivalPlate: rival.plateNumber };
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+/**
+ * Admin-only demo helper: simulates a rival courier undercutting the current lowest bid
+ * by 10 TL so the tester can watch their live rank badge drop from 1st to 2nd and re-bid.
+ */
+export async function simulateRivalAuctionBid(
+  orderId: string,
+  requiredVehicle: VehicleType
+): Promise<{ newLowestAmount: number }> {
+  const rival =
+    requiredVehicle === 'panel_van'
+      ? DEMO_COURIERS.find((c) => c.uid === 'demo_courier_van_2')!
+      : DEMO_COURIERS.find((c) => c.uid === 'demo_courier_moto_2')!;
+
+  const orderRef = doc(db, 'orders', orderId);
+  const bidRef = doc(db, 'orders', orderId, 'bids', rival.uid);
+
+  try {
+    return await runTransaction(db, async (transaction) => {
+      const orderSnap = await transaction.get(orderRef);
+      const bidSnap = await transaction.get(bidRef);
+      if (!orderSnap.exists()) {
+        throw new Error('İhale kaydı bulunamadı.');
+      }
+      const order = orderSnap.data() as OrderRecord;
+      if (order.status !== 'bidding' || order.courierId !== null) {
+        throw new Error('İhale artık aktif değil.');
+      }
+
+      const currentLowest = order.lowestBidAmount ?? order.suggestedPrice ?? order.price;
+      const nextAmount = Math.max(30, Number((currentLowest - 10).toFixed(2)));
+      const currentBidderIds = Array.isArray(order.bidderIds) ? [...order.bidderIds] : [];
+      const nextBidderIds = currentBidderIds.includes(rival.uid)
+        ? currentBidderIds
+        : currentBidderIds.length < 3
+          ? [...currentBidderIds, rival.uid]
+          : currentBidderIds;
+
+      const nextBidAmounts = {
+        ...(order.bidAmounts ?? {}),
+        [rival.uid]: nextAmount,
+      };
+      const nextBidUpdatedAtMs = {
+        ...(order.bidUpdatedAtMs ?? {}),
+        [rival.uid]: Date.now(),
+      };
+      const lowestBidAmount = Math.min(...Object.values(nextBidAmounts));
+
+      const distKm = Number(
+        (
+          computeDistanceMeters(
+            rival.lat,
+            rival.lng,
+            order.pickup.geopoint.latitude,
+            order.pickup.geopoint.longitude
+          ) / 1000
+        ).toFixed(2)
+      );
+      const speed = rival.vehicleType === 'moto' ? 28 : 22;
+      const etaMinutes = Math.max(3, Math.round((distKm / speed) * 60 + 2));
+
+      if (!bidSnap.exists()) {
+        transaction.set(bidRef, {
+          bidId: rival.uid,
+          orderId,
+          courierId: rival.uid,
+          courierMaskedName: maskCourierName(rival.fullName),
+          courierFullName: rival.fullName,
+          courierPlate: rival.plateNumber,
+          courierRating: rival.rating,
+          vehicleType: rival.vehicleType,
+          distanceToPickupKm: distKm,
+          etaMinutes,
+          amount: nextAmount,
+          courierLocation: {
+            geopoint: new GeoPoint(rival.lat, rival.lng),
+            geohash: computeGeohash(rival.lat, rival.lng),
+          },
+          status: 'active',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        transaction.update(bidRef, {
+          amount: nextAmount,
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      transaction.update(orderRef, {
+        bidderIds: nextBidderIds,
+        bidAmounts: nextBidAmounts,
+        bidUpdatedAtMs: nextBidUpdatedAtMs,
+        bidCount: nextBidderIds.length,
+        lowestBidAmount,
+        updatedAt: serverTimestamp(),
+      });
+
+      return { newLowestAmount: lowestBidAmount };
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `orders/${orderId}/bids/${rival.uid}`);
   }
 }

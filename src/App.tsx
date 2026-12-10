@@ -4,41 +4,45 @@ import {
   Bike,
   Calculator,
   Database,
+  Gavel,
   Loader2,
   LogOut,
   MapPin,
   Menu,
   PackageSearch,
   ShieldCheck,
+  Trophy,
   User,
   X,
 } from 'lucide-react';
 import { AdminPanelView } from './components/AdminPanelView';
 import { AuthLanding } from './components/AuthLanding';
 import { CourierPoolView } from './components/CourierPoolView';
+import { CustomerAuctionsView } from './components/CustomerAuctionsView';
 import { CustomerOrderView } from './components/CustomerOrderView';
 import { CustomerTrackingView } from './components/CustomerTrackingView';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { LanguageSwitcher } from './components/LanguageSwitcher';
 import { PricingAndRulesView } from './components/PricingAndRulesView';
 import { ProfileModal } from './components/ProfileModal';
 import { UlaxLogo } from './components/UlaxLogo';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { LanguageProvider, useLanguage } from './context/LanguageContext';
+import { GOOGLE_MAPS_API_KEY } from './lib/mapsConfig';
 import { ULAX_LINKS } from './lib/siteConfig';
 import { DEMO_PERSONAS, DemoPersonaId } from './services/demoSeederService';
 
-type WorkspaceView = 'new_order' | 'tracking' | 'courier' | 'admin' | 'pricing';
-
-const MAPS_API_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined) ?? '';
-
-const VIEW_TITLES: Record<WorkspaceView, string> = {
-  new_order: 'Yeni Gönderi',
-  tracking: 'Canlı Takip ve Gönderilerim',
-  courier: 'Kurye Havuzu',
-  admin: 'Admin Onay Paneli',
-  pricing: 'Tarife ve Kurallar',
-};
+type WorkspaceView =
+  | 'new_order'
+  | 'auctions'
+  | 'tracking'
+  | 'courier'
+  | 'courier_auctions'
+  | 'admin'
+  | 'pricing';
 
 const WorkspaceShell: React.FC = () => {
+  const { lang, t } = useLanguage();
   const {
     firebaseUser,
     userProfile,
@@ -56,11 +60,27 @@ const WorkspaceShell: React.FC = () => {
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
+  const viewTitles: Record<WorkspaceView, string> = {
+    new_order: t.viewTitleNewOrder,
+    auctions: t.viewTitleAuctions,
+    tracking: t.viewTitleTracking,
+    courier: t.viewTitleCourier,
+    courier_auctions: t.viewTitleLiveAuctions,
+    admin: t.viewTitleAdmin,
+    pricing: t.viewTitlePricing,
+  };
+
+  const demoShortLabels: Record<DemoPersonaId, string> = {
+    demo_customer_1: t.demoCustomerShort,
+    demo_courier_moto_1: t.demoMotoShort,
+    demo_courier_van_1: t.demoVanShort,
+  };
+
   if (!authReady) {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center gap-2 text-sm text-slate-600 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
         <Loader2 className="w-4 h-4 animate-spin text-blue-700" />
-        Oturum doğrulanıyor...
+        {t.loadingSession}
       </div>
     );
   }
@@ -80,11 +100,13 @@ const WorkspaceShell: React.FC = () => {
     label: string;
     icon: React.ComponentType<{ className?: string }>;
   }> = [
-    { id: 'new_order', label: 'Yeni Gönderi', icon: MapPin },
-    { id: 'tracking', label: 'Gönderilerim', icon: PackageSearch },
-    { id: 'courier', label: 'Kurye Havuzu', icon: Bike },
-    ...(isAdmin ? [{ id: 'admin' as WorkspaceView, label: 'Admin Onay', icon: ShieldCheck }] : []),
-    { id: 'pricing', label: 'Tarife ve Kurallar', icon: Calculator },
+    { id: 'new_order', label: t.navNewOrder, icon: MapPin },
+    { id: 'auctions', label: t.navAuctions, icon: Gavel },
+    { id: 'tracking', label: t.navTracking, icon: PackageSearch },
+    { id: 'courier', label: t.navCourier, icon: Bike },
+    { id: 'courier_auctions', label: t.navLiveAuctions, icon: Trophy },
+    ...(isAdmin ? [{ id: 'admin' as WorkspaceView, label: t.navAdmin, icon: ShieldCheck }] : []),
+    { id: 'pricing', label: t.navPricing, icon: Calculator },
   ];
 
   const handleSelectNav = (id: WorkspaceView) => {
@@ -101,15 +123,25 @@ const WorkspaceShell: React.FC = () => {
   };
 
   const roleText = demoPersonaId
-    ? DEMO_PERSONAS[demoPersonaId].shortLabel
+    ? demoShortLabels[demoPersonaId]
     : isAdmin
-      ? 'Yönetici'
+      ? t.roleAdmin
       : userProfile?.role === 'courier'
-        ? 'Kurye'
-        : 'Müşteri';
+        ? t.roleCourier
+        : t.roleCustomer;
+
+  const displayAccountName =
+    userProfile?.fullName ||
+    firebaseUser.displayName ||
+    firebaseUser.phoneNumber ||
+    t.userFallback;
 
   return (
-    <APIProvider apiKey={MAPS_API_KEY} language="tr" region="TR">
+    <APIProvider
+      apiKey={GOOGLE_MAPS_API_KEY}
+      language={lang}
+      region="TR"
+    >
       <div className="min-h-screen bg-slate-50 flex pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
         {/* Desktop Sidebar (256px) */}
         <aside className="hidden lg:flex w-64 bg-slate-900 text-slate-200 flex-col shrink-0">
@@ -142,7 +174,7 @@ const WorkspaceShell: React.FC = () => {
             {isAdmin && (
               <div className="pt-5 mt-5 border-t border-slate-800 space-y-2.5">
                 <div className="px-2 text-[11px] font-semibold text-slate-400">
-                  Demo Test Araçları
+                  {t.demoToolsTitle}
                 </div>
 
                 <div className="space-y-1">
@@ -155,7 +187,7 @@ const WorkspaceShell: React.FC = () => {
                         : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
                     }`}
                   >
-                    Yönetici Hesabım
+                    {t.myAdminAccount}
                   </button>
                   {(
                     [
@@ -174,7 +206,7 @@ const WorkspaceShell: React.FC = () => {
                           : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
                       }`}
                     >
-                      {DEMO_PERSONAS[id].shortLabel}
+                      {demoShortLabels[id]}
                     </button>
                   ))}
                 </div>
@@ -190,7 +222,7 @@ const WorkspaceShell: React.FC = () => {
                   ) : (
                     <Database className="w-3.5 h-3.5 text-blue-400" />
                   )}
-                  {seeding ? 'Yükleniyor...' : 'Demo Senaryoyu Sıfırla'}
+                  {seeding ? t.loading : t.resetDemoScenario}
                 </button>
 
                 {seedMessage && (
@@ -208,11 +240,9 @@ const WorkspaceShell: React.FC = () => {
             >
               <User className="w-4 h-4 text-slate-400 shrink-0" />
               <div className="min-w-0">
-                <div className="text-xs font-semibold text-white truncate">
-                  {userProfile?.fullName || firebaseUser.displayName || 'Kullanıcı'}
-                </div>
+                <div className="text-xs font-semibold text-white truncate">{displayAccountName}</div>
                 <div className="text-[11px] text-slate-400 truncate">
-                  {roleText} · {userProfile?.phone || 'Telefon ekle'}
+                  {roleText} · {userProfile?.phone || firebaseUser.phoneNumber || t.addPhone}
                 </div>
               </div>
             </button>
@@ -223,7 +253,7 @@ const WorkspaceShell: React.FC = () => {
               className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors"
             >
               <LogOut className="w-3.5 h-3.5" />
-              Çıkış Yap
+              {t.signOut}
             </button>
 
             <div className="px-3 pt-1 flex items-center gap-2.5 text-[11px] text-slate-500 flex-wrap">
@@ -233,7 +263,7 @@ const WorkspaceShell: React.FC = () => {
                 rel="noopener noreferrer"
                 className="hover:text-slate-200 transition-colors"
               >
-                Destek
+                {t.support}
               </a>
               <span aria-hidden="true">·</span>
               <a
@@ -242,7 +272,7 @@ const WorkspaceShell: React.FC = () => {
                 rel="noopener noreferrer"
                 className="hover:text-slate-200 transition-colors"
               >
-                İletişim
+                {t.contact}
               </a>
               <span aria-hidden="true">·</span>
               <a
@@ -251,7 +281,7 @@ const WorkspaceShell: React.FC = () => {
                 rel="noopener noreferrer"
                 className="hover:text-slate-200 transition-colors"
               >
-                Sözleşmeler
+                {t.contracts}
               </a>
             </div>
           </div>
@@ -293,14 +323,14 @@ const WorkspaceShell: React.FC = () => {
                 {isAdmin && (
                   <div className="pt-4 mt-4 border-t border-slate-800 space-y-1.5">
                     <div className="px-2 text-[11px] font-semibold text-slate-400">
-                      Demo Profil Değiştir
+                      {t.demoSwitchProfile}
                     </div>
                     <button
                       type="button"
                       onClick={() => handleSwitchPersona(null)}
                       className="w-full text-left px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-800 rounded"
                     >
-                      Yönetici Hesabım
+                      {t.myAdminAccount}
                     </button>
                     {(
                       [
@@ -315,7 +345,7 @@ const WorkspaceShell: React.FC = () => {
                         onClick={() => handleSwitchPersona(id)}
                         className="w-full text-left px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-800 rounded"
                       >
-                        {DEMO_PERSONAS[id].shortLabel}
+                        {demoShortLabels[id]}
                       </button>
                     ))}
                     <button
@@ -324,12 +354,15 @@ const WorkspaceShell: React.FC = () => {
                       onClick={() => void runDemoSeed()}
                       className="w-full mt-2 px-3 py-2 text-xs font-semibold text-white bg-slate-800 border border-slate-700 rounded-lg"
                     >
-                      {seeding ? 'Yükleniyor...' : 'Demo Senaryoyu Sıfırla'}
+                      {seeding ? t.loading : t.resetDemoScenario}
                     </button>
                   </div>
                 )}
               </nav>
-              <div className="p-4 border-t border-slate-800 space-y-2">
+              <div className="p-4 border-t border-slate-800 space-y-2.5">
+                <div className="px-2">
+                  <LanguageSwitcher variant="dark" />
+                </div>
                 <button
                   type="button"
                   onClick={() => {
@@ -338,14 +371,14 @@ const WorkspaceShell: React.FC = () => {
                   }}
                   className="w-full text-left px-3 py-2 text-xs text-slate-200 hover:bg-slate-800 rounded-lg"
                 >
-                  Profil ve Telefon
+                  {t.profileAndPhone}
                 </button>
                 <button
                   type="button"
                   onClick={() => void logout()}
                   className="w-full text-left px-3 py-2 text-xs text-slate-400 hover:text-white rounded-lg"
                 >
-                  Çıkış Yap
+                  {t.signOut}
                 </button>
                 <div className="px-3 pt-1 flex items-center gap-2.5 text-[11px] text-slate-500">
                   <a
@@ -354,7 +387,7 @@ const WorkspaceShell: React.FC = () => {
                     rel="noopener noreferrer"
                     className="hover:text-slate-200"
                   >
-                    Destek
+                    {t.support}
                   </a>
                   <span aria-hidden="true">·</span>
                   <a
@@ -363,7 +396,7 @@ const WorkspaceShell: React.FC = () => {
                     rel="noopener noreferrer"
                     className="hover:text-slate-200"
                   >
-                    İletişim
+                    {t.contact}
                   </a>
                 </div>
               </div>
@@ -374,12 +407,12 @@ const WorkspaceShell: React.FC = () => {
 
         {/* Right Main Viewport */}
         <div className="flex-1 flex flex-col min-w-0">
-          {/* Top Bar Contract: Breadcrumb left, 1 primary contextual action right */}
+          {/* Top Bar: Breadcrumb left, TR | EN switcher + account & primary action right */}
           <header className="h-16 bg-white border-b border-slate-200 px-4 lg:px-6 flex items-center justify-between gap-4 shrink-0">
             <div className="flex items-center gap-3 min-w-0">
               <button
                 type="button"
-                aria-label="Menüyü aç"
+                aria-label={t.openMenu}
                 onClick={() => setMobileMenuOpen(true)}
                 className="lg:hidden p-2 -ml-1 text-slate-600 hover:text-slate-900"
               >
@@ -389,21 +422,23 @@ const WorkspaceShell: React.FC = () => {
                 <span className="text-slate-400 hidden sm:inline">ULAX</span>
                 <span className="text-slate-300 hidden sm:inline">/</span>
                 <span className="font-semibold text-slate-900 truncate">
-                  {VIEW_TITLES[activeView]}
+                  {viewTitles[activeView]}
                 </span>
               </div>
             </div>
 
-            <div className="flex items-center gap-4 shrink-0">
+            <div className="flex items-center gap-3 sm:gap-4 shrink-0">
               <button
                 type="button"
                 onClick={() => setShowProfileModal(true)}
-                className="hidden sm:inline-flex items-center gap-2 text-xs font-medium text-slate-600 hover:text-slate-900 whitespace-nowrap shrink-0"
+                className="hidden md:inline-flex items-center gap-2 text-xs font-medium text-slate-600 hover:text-slate-900 whitespace-nowrap shrink-0"
               >
-                <span>{userProfile?.fullName || firebaseUser.displayName}</span>
+                <span>{displayAccountName}</span>
                 <span aria-hidden="true">·</span>
                 <span>{roleText}</span>
               </button>
+
+              <LanguageSwitcher variant="light" />
 
               {activeView !== 'new_order' && (
                 <button
@@ -411,7 +446,7 @@ const WorkspaceShell: React.FC = () => {
                   onClick={() => setActiveView('new_order')}
                   className="px-3.5 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
                 >
-                  Kurye Çağır
+                  {t.callCourier}
                 </button>
               )}
             </div>
@@ -421,7 +456,17 @@ const WorkspaceShell: React.FC = () => {
           <main className="flex-1 min-h-0">
             {activeView === 'new_order' && (
               <CustomerOrderView
-                onOrderCreated={(orderId) => {
+                onOrderCreated={(orderId, pricingMode) => {
+                  setCreatedOrderId(orderId);
+                  setActiveView(pricingMode === 'bidding' ? 'auctions' : 'tracking');
+                }}
+              />
+            )}
+            {activeView === 'auctions' && (
+              <CustomerAuctionsView
+                initialSelectedOrderId={createdOrderId}
+                onNewOrderClick={() => setActiveView('new_order')}
+                onBidAccepted={(orderId) => {
                   setCreatedOrderId(orderId);
                   setActiveView('tracking');
                 }}
@@ -431,10 +476,15 @@ const WorkspaceShell: React.FC = () => {
               <CustomerTrackingView
                 initialSelectedOrderId={createdOrderId}
                 onNewOrderClick={() => setActiveView('new_order')}
+                onOpenAuctionsClick={(orderId) => {
+                  setCreatedOrderId(orderId);
+                  setActiveView('auctions');
+                }}
               />
             )}
-            {activeView === 'courier' && (
+            {(activeView === 'courier' || activeView === 'courier_auctions') && (
               <CourierPoolView
+                initialTab={activeView === 'courier_auctions' ? 'auctions' : 'pool'}
                 onGoToAdmin={isAdmin ? () => setActiveView('admin') : undefined}
               />
             )}
@@ -452,9 +502,11 @@ const WorkspaceShell: React.FC = () => {
 export default function App() {
   return (
     <ErrorBoundary>
-      <AuthProvider>
-        <WorkspaceShell />
-      </AuthProvider>
+      <LanguageProvider>
+        <AuthProvider>
+          <WorkspaceShell />
+        </AuthProvider>
+      </LanguageProvider>
     </ErrorBoundary>
   );
 }

@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
-import { Loader2, X } from 'lucide-react';
+import { Loader2, Wallet, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useLanguage } from '../context/LanguageContext';
+import { formatTRY } from '../lib/pricing';
 import { updateUserProfile } from '../services/firestoreService';
 
 interface ProfileModalProps {
@@ -8,9 +10,14 @@ interface ProfileModalProps {
 }
 
 export const ProfileModal: React.FC<ProfileModalProps> = ({ onClose }) => {
-  const { effectiveUid, userProfile, demoPersonaId, isAdmin } = useAuth();
-  const [fullName, setFullName] = useState(userProfile?.fullName ?? '');
-  const [phone, setPhone] = useState(userProfile?.phone ?? '+90 5');
+  const { lang, t } = useLanguage();
+  const { effectiveUid, firebaseUser, userProfile, demoPersonaId, isAdmin } = useAuth();
+  const [fullName, setFullName] = useState(
+    userProfile?.fullName ?? firebaseUser?.displayName ?? ''
+  );
+  const [phone, setPhone] = useState(
+    userProfile?.phone ?? firebaseUser?.phoneNumber ?? '+90 5'
+  );
   const [role, setRole] = useState<'customer' | 'courier'>(
     userProfile?.role === 'courier' ? 'courier' : 'customer'
   );
@@ -30,7 +37,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ onClose }) => {
       });
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Profil güncellenemedi.');
+      setError(err instanceof Error ? err.message : t.profileUpdateErr);
     } finally {
       setSaving(false);
     }
@@ -40,21 +47,32 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ onClose }) => {
     <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
       <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6 space-y-5 shadow-xl">
         <div className="flex items-center justify-between">
-          <h2 className="text-base font-bold text-slate-900">Hesap ve İletişim Bilgileri</h2>
+          <h2 className="text-base font-bold text-slate-900">{t.profileModalTitle}</h2>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Kapat"
+            aria-label={t.close}
             className="p-1 text-slate-400 hover:text-slate-700"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
+        {/* Wallet & Account Summary Strip */}
+        <div className="bg-slate-50 border border-slate-200 rounded-lg px-4 py-3 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-xs text-slate-600">
+            <Wallet className="w-4 h-4 text-blue-700 shrink-0" />
+            <span>{t.profileWallet}</span>
+          </div>
+          <span className="font-mono tabular-nums text-sm font-bold text-slate-900">
+            {formatTRY(userProfile?.walletBalance ?? 0, lang)}
+          </span>
+        </div>
+
         <form onSubmit={handleSave} className="space-y-4">
           <div className="space-y-1.5">
             <label htmlFor="profile-name" className="text-xs font-semibold text-slate-700 block">
-              Ad Soyad
+              {t.profileFullName}
             </label>
             <input
               id="profile-name"
@@ -69,7 +87,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ onClose }) => {
 
           <div className="space-y-1.5">
             <label htmlFor="profile-phone" className="text-xs font-semibold text-slate-700 block">
-              Türkiye Telefon Numarası
+              {t.profilePhone}
             </label>
             <input
               id="profile-phone"
@@ -83,7 +101,9 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ onClose }) => {
 
           {!isAdmin && (
             <div className="space-y-1.5">
-              <span className="text-xs font-semibold text-slate-700 block">Varsayılan Kullanım Rolü</span>
+              <span className="text-xs font-semibold text-slate-700 block">
+                {t.profileDefaultRole}
+              </span>
               <div className="grid grid-cols-2 gap-2">
                 {(['customer', 'courier'] as const).map((r) => (
                   <button
@@ -96,7 +116,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ onClose }) => {
                         : 'border-slate-200 text-slate-600 hover:border-slate-300'
                     }`}
                   >
-                    {r === 'customer' ? 'Müşteri' : 'Kurye'}
+                    {r === 'customer' ? t.roleCustomer : t.roleCourier}
                   </button>
                 ))}
               </div>
@@ -115,7 +135,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ onClose }) => {
               onClick={onClose}
               className="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-900"
             >
-              Vazgeç
+              {t.cancel}
             </button>
             <button
               type="submit"
@@ -123,7 +143,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ onClose }) => {
               className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors"
             >
               {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-              Kaydet
+              {t.save}
             </button>
           </div>
         </form>
