@@ -535,7 +535,9 @@ export const AdminPanelView: React.FC = () => {
                                     >
                                       <img
                                         src={url}
-                                        alt={spec.title}
+                                        alt={`${selectedCourier.fullName} — ${spec.title}`}
+                                        loading="lazy"
+                                        decoding="async"
                                         referrerPolicy="no-referrer"
                                         className="w-full h-full object-cover"
                                       />

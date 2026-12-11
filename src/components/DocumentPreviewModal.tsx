@@ -458,6 +458,8 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
               <img
                 src={url}
                 alt={title}
+                loading="lazy"
+                decoding="async"
                 referrerPolicy="no-referrer"
                 onError={() => setImgError(true)}
                 className="max-h-[68vh] w-auto rounded-lg border border-slate-300 bg-white shadow-sm"

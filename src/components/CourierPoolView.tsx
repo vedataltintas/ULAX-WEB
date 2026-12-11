@@ -644,12 +644,12 @@ export const CourierPoolView: React.FC<CourierPoolViewProps> = ({
                 <ShieldCheck className="w-3.5 h-3.5" />
                 {t.verifiedCourierBadge} · {vehicleLabels[courierProfile.vehicleType]}
               </div>
-              <div className="text-base font-bold text-slate-900 mt-0.5">
+              <h1 className="text-base font-bold text-slate-900 mt-0.5">
                 {courierProfile.fullName}{' '}
                 <span className="font-mono text-xs font-normal text-slate-500">
                   ({courierProfile.plateNumber})
                 </span>
-              </div>
+              </h1>
             </div>
 
             <button

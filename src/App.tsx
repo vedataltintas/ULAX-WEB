@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { APIProvider } from '@vis.gl/react-google-maps';
 import {
   Bike,
@@ -28,7 +28,13 @@ import { ProfileModal } from './components/ProfileModal';
 import { UlaxLogo } from './components/UlaxLogo';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { LanguageProvider, useLanguage } from './context/LanguageContext';
+import { SeoHead, SeoHeadProvider } from './context/SeoHeadContext';
 import { GOOGLE_MAPS_API_KEY } from './lib/mapsConfig';
+import {
+  buildCourierServiceSchema,
+  buildOrganizationAndWebsiteSchema,
+  getWorkspaceSeoMeta,
+} from './lib/seoConfig';
 import { ULAX_LINKS } from './lib/siteConfig';
 import { DEMO_PERSONAS, DemoPersonaId } from './services/demoSeederService';
 
@@ -59,6 +65,15 @@ const WorkspaceShell: React.FC = () => {
   const [createdOrderId, setCreatedOrderId] = useState<string | null>(null);
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const workspaceSeo = useMemo(() => getWorkspaceSeoMeta(activeView, lang), [activeView, lang]);
+  const workspaceSchemas = useMemo(
+    () => [
+      { id: 'org-website', data: buildOrganizationAndWebsiteSchema(lang) },
+      { id: 'courier-service', data: buildCourierServiceSchema(lang) },
+    ],
+    [lang]
+  );
 
   const viewTitles: Record<WorkspaceView, string> = {
     new_order: t.viewTitleNewOrder,
@@ -142,6 +157,14 @@ const WorkspaceShell: React.FC = () => {
       language={lang}
       region="TR"
     >
+      <SeoHead
+        title={workspaceSeo.title}
+        description={workspaceSeo.description}
+        canonicalPath={workspaceSeo.canonicalPath}
+        robots={workspaceSeo.robots}
+        lang={lang}
+        jsonLd={workspaceSchemas}
+      />
       <div className="min-h-screen bg-slate-50 flex pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
         {/* Desktop Sidebar (256px) */}
         <aside className="hidden lg:flex w-64 bg-slate-900 text-slate-200 flex-col shrink-0">
@@ -502,11 +525,13 @@ const WorkspaceShell: React.FC = () => {
 export default function App() {
   return (
     <ErrorBoundary>
-      <LanguageProvider>
-        <AuthProvider>
-          <WorkspaceShell />
-        </AuthProvider>
-      </LanguageProvider>
+      <SeoHeadProvider>
+        <LanguageProvider>
+          <AuthProvider>
+            <WorkspaceShell />
+          </AuthProvider>
+        </LanguageProvider>
+      </SeoHeadProvider>
     </ErrorBoundary>
   );
 }

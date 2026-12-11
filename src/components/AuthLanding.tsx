@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   Bike,
@@ -15,10 +15,19 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
+import { SeoHead } from '../context/SeoHeadContext';
 import { COUNTRY_DIAL_OPTIONS } from '../lib/i18n';
-import { ULAX_CONTACT, ULAX_LINKS } from '../lib/siteConfig';
+import {
+  buildCourierServiceSchema,
+  buildFaqSchema,
+  buildOrganizationAndWebsiteSchema,
+  getHomeSeoMeta,
+  SEO_CITY_HUBS,
+  SEO_SERVICE_CATEGORIES,
+} from '../lib/seoConfig';
 import { DemoPersonaId } from '../services/demoSeederService';
 import { LanguageSwitcher } from './LanguageSwitcher';
+import { ActiveSeoSelection, SeoFooter, SeoLandingSections } from './SeoLandingSections';
 import { UlaxLogo } from './UlaxLogo';
 
 interface AuthLandingProps {
@@ -60,6 +69,69 @@ export const AuthLanding: React.FC<AuthLandingProps> = ({ onDemoLoginSuccess }) 
   const [authTab, setAuthTab] = useState<AuthTab>('google');
   const [signingIn, setSigningIn] = useState(false);
   const [busyPersona, setBusyPersona] = useState<DemoPersonaId | null>(null);
+  const [activeSeoSelection, setActiveSeoSelection] = useState<ActiveSeoSelection | null>(null);
+
+  // Resolve direct SEO landing paths (e.g., /moto-kurye, /panelvan-kurye, /bursa-moto-kurye)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const pathname = window.location.pathname.toLowerCase();
+    const isEn = lang === 'en';
+    const matchedService = SEO_SERVICE_CATEGORIES.find(
+      (s) => s.slug === pathname || (pathname === '/acil-kurye' && s.id === 'acil-moto-kurye')
+    );
+    if (matchedService) {
+      setActiveSeoSelection({
+        kind: 'service',
+        id: matchedService.id,
+        slug: matchedService.slug,
+        title: isEn ? matchedService.metaTitleEn : matchedService.metaTitleTr,
+        description: isEn ? matchedService.metaDescEn : matchedService.metaDescTr,
+        label: isEn ? matchedService.titleEn : matchedService.titleTr,
+      });
+      return;
+    }
+    const matchedCity = SEO_CITY_HUBS.find(
+      (c) => pathname === c.slug || pathname.startsWith(`/${c.id}-`)
+    );
+    if (matchedCity) {
+      setActiveSeoSelection({
+        kind: 'city',
+        id: matchedCity.id,
+        slug: matchedCity.slug,
+        title: isEn ? matchedCity.metaTitleEn : matchedCity.metaTitleTr,
+        description: isEn ? matchedCity.metaDescEn : matchedCity.metaDescTr,
+        label: isEn ? matchedCity.cityEn : matchedCity.cityTr,
+      });
+    }
+  }, [lang]);
+
+  const homeSeo = useMemo(() => getHomeSeoMeta(lang), [lang]);
+  const landingSchemas = useMemo(
+    () => [
+      { id: 'org-website', data: buildOrganizationAndWebsiteSchema(lang) },
+      { id: 'courier-service', data: buildCourierServiceSchema(lang) },
+      { id: 'faq-page', data: buildFaqSchema(lang) },
+    ],
+    [lang]
+  );
+
+  const handleSelectSeoFocus = (selection: ActiveSeoSelection) => {
+    setActiveSeoSelection(selection);
+    if (typeof window !== 'undefined' && window.history?.replaceState) {
+      try {
+        window.history.replaceState(null, '', selection.slug);
+      } catch {
+        // Ignore history restriction in sandboxed iframes
+      }
+    }
+  };
+
+  const handleStartQuickOrder = () => {
+    const authEl = document.getElementById('auth-panel');
+    if (authEl) {
+      authEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
 
   // Phone SMS Auth state
   const [countryIndex, setCountryIndex] = useState(0); // Default: +90 Turkey
@@ -142,22 +214,51 @@ export const AuthLanding: React.FC<AuthLandingProps> = ({ onDemoLoginSuccess }) 
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
-      {/* Clean 3-Zone Top Bar with TR | EN Switcher */}
-      <header className="h-16 bg-white border-b border-slate-200 px-6 lg:px-12 flex items-center justify-between gap-6">
-        <UlaxLogo variant="light" />
+      <SeoHead
+        title={activeSeoSelection?.title ?? homeSeo.title}
+        description={activeSeoSelection?.description ?? homeSeo.description}
+        canonicalPath={activeSeoSelection?.slug ?? homeSeo.canonicalPath}
+        robots={homeSeo.robots}
+        ogType={homeSeo.ogType}
+        ogImage={homeSeo.ogImage}
+        keywords={homeSeo.keywords}
+        lang={lang}
+        jsonLd={landingSchemas}
+      />
 
-        <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600">
+      {/* Clean 3-Zone Top Bar */}
+      <header className="h-16 bg-white border-b border-slate-200 px-6 lg:px-12 flex items-center justify-between gap-8">
+        <a href="/" className="whitespace-nowrap shrink-0" aria-label="ULAX Ana Sayfa">
+          <UlaxLogo variant="light" />
+        </a>
+
+        <nav
+          aria-label={lang === 'en' ? 'Primary navigation' : 'Ana menü'}
+          className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600"
+        >
+          <a
+            href="#hizmetler"
+            className="hover:text-slate-900 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+          >
+            {lang === 'en' ? 'Services' : 'Hizmetler'}
+          </a>
           <a
             href="#nasil-calisir"
-            className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0"
+            className="hover:text-slate-900 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
           >
             {t.navHowItWorks}
           </a>
           <a
-            href="#guvenlik"
-            className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0"
+            href="#hizmet-bolgeleri"
+            className="hover:text-slate-900 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
           >
-            {t.navSecurity}
+            {lang === 'en' ? 'Regions' : 'Bölgeler'}
+          </a>
+          <a
+            href="#sss"
+            className="hover:text-slate-900 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+          >
+            {lang === 'en' ? 'FAQ' : 'SSS'}
           </a>
         </nav>
 
@@ -172,11 +273,16 @@ export const AuthLanding: React.FC<AuthLandingProps> = ({ onDemoLoginSuccess }) 
         </div>
       </header>
 
-      {/* Main Split Entry */}
-      <main className="flex-1 max-w-6xl w-full mx-auto px-6 lg:px-12 py-10 lg:py-14 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
+      {/* Main Content */}
+      <main className="flex-1 w-full">
+        <section
+          aria-labelledby="hero-heading"
+          className="max-w-6xl w-full mx-auto px-6 lg:px-12 py-10 lg:py-14 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start"
+        >
         <div className="lg:col-span-6 space-y-6">
           <p className="text-xs font-semibold text-blue-700">{t.brandTagline}</p>
           <h1
+            id="hero-heading"
             className="text-3xl sm:text-4xl lg:text-[42px] font-bold text-slate-900 tracking-tight leading-[1.12]"
             style={{ textWrap: 'balance' }}
           >
@@ -189,29 +295,29 @@ export const AuthLanding: React.FC<AuthLandingProps> = ({ onDemoLoginSuccess }) 
             id="nasil-calisir"
             className="bg-white border border-slate-200 rounded-xl divide-y divide-slate-200"
           >
-            <div className="p-5 flex items-start gap-3.5">
+            <article className="p-5 flex items-start gap-3.5">
               <MapPin className="w-5 h-5 text-blue-700 shrink-0 mt-0.5" />
               <div className="space-y-1">
                 <h2 className="text-sm font-bold text-slate-900">{t.cap1Title}</h2>
                 <p className="text-xs text-slate-600 leading-relaxed">{t.cap1Desc}</p>
               </div>
-            </div>
+            </article>
 
-            <div className="p-5 flex items-start gap-3.5">
+            <article className="p-5 flex items-start gap-3.5">
               <Bike className="w-5 h-5 text-blue-700 shrink-0 mt-0.5" />
               <div className="space-y-1">
                 <h2 className="text-sm font-bold text-slate-900">{t.cap2Title}</h2>
                 <p className="text-xs text-slate-600 leading-relaxed">{t.cap2Desc}</p>
               </div>
-            </div>
+            </article>
 
-            <div id="guvenlik" className="p-5 flex items-start gap-3.5">
+            <article id="guvenlik" className="p-5 flex items-start gap-3.5">
               <ShieldCheck className="w-5 h-5 text-blue-700 shrink-0 mt-0.5" />
               <div className="space-y-1">
                 <h2 className="text-sm font-bold text-slate-900">{t.cap3Title}</h2>
                 <p className="text-xs text-slate-600 leading-relaxed">{t.cap3Desc}</p>
               </div>
-            </div>
+            </article>
           </div>
         </div>
 
@@ -731,71 +837,20 @@ export const AuthLanding: React.FC<AuthLandingProps> = ({ onDemoLoginSuccess }) 
             </section>
           )}
         </div>
+        </section>
+
+        {/* Below-the-Fold Local SEO Services, City Hubs & FAQ Accordion */}
+        <SeoLandingSections
+          activeSelection={activeSeoSelection}
+          onSelectSeoFocus={handleSelectSeoFocus}
+          onStartQuickOrder={handleStartQuickOrder}
+        />
       </main>
 
-      <footer className="border-t border-slate-200 bg-white px-6 lg:px-12 py-5">
-        <div className="max-w-6xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-slate-500">
-          <div className="flex items-center gap-2 flex-wrap">
-            <a
-              href={ULAX_LINKS.home}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="font-semibold text-slate-700 hover:text-blue-700 transition-colors"
-            >
-              ulax.com.tr
-            </a>
-            <span aria-hidden="true">·</span>
-            <a
-              href={ULAX_CONTACT.infoMailto}
-              className="hover:text-slate-900 transition-colors"
-            >
-              {ULAX_CONTACT.infoEmail}
-            </a>
-          </div>
-          <div className="flex items-center gap-4 flex-wrap">
-            <a
-              href={ULAX_LINKS.support}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="hover:text-slate-900 transition-colors"
-            >
-              {t.support}
-            </a>
-            <a
-              href={ULAX_LINKS.contact}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="hover:text-slate-900 transition-colors"
-            >
-              {t.contact}
-            </a>
-            <a
-              href={ULAX_LINKS.terms}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="hover:text-slate-900 transition-colors"
-            >
-              {t.terms}
-            </a>
-            <a
-              href={ULAX_LINKS.privacy}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="hover:text-slate-900 transition-colors"
-            >
-              {t.privacy}
-            </a>
-            <a
-              href={ULAX_LINKS.kvkk}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="hover:text-slate-900 transition-colors"
-            >
-              {t.kvkk}
-            </a>
-          </div>
-        </div>
-      </footer>
+      <SeoFooter
+        onSelectSeoFocus={handleSelectSeoFocus}
+        onStartQuickOrder={handleStartQuickOrder}
+      />
     </div>
   );
 };

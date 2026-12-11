@@ -2,30 +2,226 @@
 <html lang="tr">
   <head>
     <meta charset="UTF-8" />
-    <meta
-      name="viewport"
-      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
-    />
-    <title>ULAX — Ulax-web | Gerçek Zamanlı Kurye ve Lojistik Platformu</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>ULAX | En Yakın Moto Kurye, Acil Kurye ve Panelvan Kurye Çağır</title>
     <meta
       name="description"
-      content="Firebase Firestore, GeoHash ve Google Maps Platform tabanlı gerçek zamanlı şehir içi kurye, canlı teslimat takibi ve kurye onay platformu."
+      content="Zarf, koli ve acil paketleriniz için saniyeler içinde en yakın moto kurye veya kapalı kasa panelvan kurye çağırın. Hızlı, güvenilir ve canlı takipli şehir içi ekspres teslimat."
     />
-    <meta property="og:title" content="ULAX — Ulax-web | Gerçek Zamanlı Kurye ve Lojistik Platformu" />
+    <meta
+      name="keywords"
+      content="moto kurye, acil kurye, panelvan kurye, van kurye, en yakın moto kurye, şehir içi ekspres teslimat, gece kurye, bursa moto kurye, istanbul moto kurye, ankara moto kurye, izmir moto kurye"
+    />
+    <meta name="robots" content="index, follow" />
+    <meta name="theme-color" content="#1D4ED8" />
+    <link rel="canonical" href="https://ulax.com.tr/" />
+
+    <!-- Open Graph / WhatsApp / LinkedIn / Facebook -->
+    <meta property="og:site_name" content="ULAX" />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="tr_TR" />
+    <meta property="og:title" content="ULAX | En Yakın Moto Kurye, Acil Kurye ve Panelvan Kurye Çağır" />
     <meta
       property="og:description"
-      content="Firebase Firestore, GeoHash ve Google Maps Platform tabanlı gerçek zamanlı şehir içi kurye, canlı teslimat takibi ve kurye onay platformu."
+      content="Zarf, koli ve acil paketleriniz için saniyeler içinde en yakın moto kurye veya kapalı kasa panelvan kurye çağırın. Hızlı, güvenilir ve canlı takipli şehir içi ekspres teslimat."
     />
-    <link rel="canonical" href="https://ulax.com.tr/" />
     <meta property="og:url" content="https://ulax.com.tr/" />
-    <meta property="og:type" content="website" />
+    <meta property="og:image" content="https://ulax.com.tr/og-image.jpg" />
+    <meta property="og:image:alt" content="ULAX acil moto kurye ve kapalı kasa panelvan kurye ağı" />
+
+    <!-- Twitter / X Summary Large Image Card -->
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="ULAX | En Yakın Moto Kurye, Acil Kurye ve Panelvan Kurye Çağır" />
+    <meta
+      name="twitter:description"
+      content="Zarf, koli ve acil paketleriniz için saniyeler içinde en yakın moto kurye veya kapalı kasa panelvan kurye çağırın. Hızlı, güvenilir ve canlı takipli şehir içi ekspres teslimat."
+    />
+    <meta name="twitter:image" content="https://ulax.com.tr/og-image.jpg" />
+
+    <!-- Performance: Font Preconnect -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
+
+    <!-- Structured Data: Organization & WebSite -->
+    <script type="application/ld+json" data-ulax-seo="org-website">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "Organization",
+            "@id": "https://ulax.com.tr/#organization",
+            "name": "ULAX",
+            "alternateName": "ULAX Ekspres Kurye Ağı",
+            "url": "https://ulax.com.tr",
+            "logo": {
+              "@type": "ImageObject",
+              "url": "https://ulax.com.tr/og-image.jpg",
+              "width": 1200,
+              "height": 675
+            },
+            "image": "https://ulax.com.tr/og-image.jpg",
+            "email": "iletisim@ulax.com.tr",
+            "description": "Türkiye genelinde şehir içi acil moto kurye, kapalı kasa panelvan kurye ve canlı takipli ekspres teslimat ağı.",
+            "areaServed": {
+              "@type": "Country",
+              "name": "Turkey"
+            },
+            "contactPoint": [
+              {
+                "@type": "ContactPoint",
+                "contactType": "customer support",
+                "email": "destek@ulax.com.tr",
+                "availableLanguage": ["Turkish", "English"],
+                "areaServed": "TR"
+              }
+            ]
+          },
+          {
+            "@type": "WebSite",
+            "@id": "https://ulax.com.tr/#website",
+            "name": "ULAX",
+            "url": "https://ulax.com.tr",
+            "inLanguage": "tr-TR",
+            "publisher": {
+              "@id": "https://ulax.com.tr/#organization"
+            },
+            "potentialAction": [
+              {
+                "@type": "OrderAction",
+                "name": "Hızlı Moto veya Panelvan Kurye Çağır",
+                "target": {
+                  "@type": "EntryPoint",
+                  "urlTemplate": "https://ulax.com.tr/yeni-gonderi",
+                  "actionPlatform": [
+                    "http://schema.org/DesktopWebPlatform",
+                    "http://schema.org/MobileWebPlatform"
+                  ]
+                },
+                "result": {
+                  "@type": "ParcelDelivery",
+                  "name": "Şehir İçi Ekspres Kurye Gönderisi"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
+
+    <!-- Structured Data: CourierService & DeliveryChargeSpecification -->
+    <script type="application/ld+json" data-ulax-seo="courier-service">
+      {
+        "@context": "https://schema.org",
+        "@type": "Service",
+        "@id": "https://ulax.com.tr/#courier-service",
+        "serviceType": "CourierService — Acil Moto Kurye ve Kapalı Kasa Panelvan Kurye Hizmeti",
+        "name": "ULAX Şehir İçi Moto Kurye, Acil Kurye ve Panelvan Kurye",
+        "provider": {
+          "@id": "https://ulax.com.tr/#organization"
+        },
+        "areaServed": [
+          { "@type": "Country", "name": "Türkiye" },
+          { "@type": "City", "name": "Bursa" },
+          { "@type": "City", "name": "İstanbul" },
+          { "@type": "City", "name": "Ankara" },
+          { "@type": "City", "name": "İzmir" }
+        ],
+        "hasOfferCatalog": {
+          "@type": "OfferCatalog",
+          "name": "ULAX Kurye ve Ekspres Teslimat Hizmetleri",
+          "itemListElement": [
+            {
+              "@type": "Offer",
+              "itemOffered": {
+                "@type": "Service",
+                "name": "Evrak & Zarf Moto Kurye",
+                "description": "Sözleşme, fatura, anahtar ve 2 kg'a kadar acil evrak/zarf gönderileri için hızlı moto kurye."
+              },
+              "priceSpecification": {
+                "@type": "DeliveryChargeSpecification",
+                "price": 110,
+                "priceCurrency": "TRY",
+                "eligibleRegion": { "@type": "Country", "name": "TR" }
+              }
+            },
+            {
+              "@type": "Offer",
+              "itemOffered": {
+                "@type": "Service",
+                "name": "Ekspres / VIP Küçük Koli Moto Kurye",
+                "description": "15 kg'a kadar e-ticaret paketleri ve küçük koliler için canlı takipli acil/VIP moto kurye."
+              },
+              "priceSpecification": {
+                "@type": "DeliveryChargeSpecification",
+                "price": 145,
+                "priceCurrency": "TRY",
+                "eligibleRegion": { "@type": "Country", "name": "TR" }
+              }
+            },
+            {
+              "@type": "Offer",
+              "itemOffered": {
+                "@type": "Service",
+                "name": "Kapalı Kasa Panelvan Kurye (Hacimli Koli & Ticari Yük)",
+                "description": "750 kg'a kadar hacimli koliler, 1 euro palet ve ticari ürün taşımacılığı için K1 belgeli kapalı kasa panelvan kurye."
+              },
+              "priceSpecification": {
+                "@type": "DeliveryChargeSpecification",
+                "price": 450,
+                "priceCurrency": "TRY",
+                "eligibleRegion": { "@type": "Country", "name": "TR" }
+              }
+            }
+          ]
+        }
+      }
+    </script>
+
+    <!-- Structured Data: FAQPage -->
+    <script type="application/ld+json" data-ulax-seo="faq-page">
+      {
+        "@context": "https://schema.org",
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Moto Kurye Kaç Dakikada Kapıma Gelir?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "ULAX 5 km GeoHash akıllı konum eşleştirmesi sayesinde alım noktanıza en yakın onaylı moto kurye saniyeler içinde atanır. Bursa, İstanbul, Ankara ve İzmir merkez ilçelerinde moto kurye ortalama 12–20 dakika içinde kapınıza ulaşır ve teslimatı harita üzerinden canlı olarak takip edebilirsiniz."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Panelvan Kurye ile Hangi Boyutta Koli Gönderebilirim?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Kapalı kasa panelvan kurye hizmetimiz ile 750 kg ağırlığa kadar büyük koliler, 1 euro palet ticari sevkiyatlar, tekstil çuvalları, fuar ekipmanları ve e-ticaret toplu paketlerini güvenli ve hava koşullarından korunaklı biçimde şehir içi ekspres gönderebilirsiniz."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Acil Kurye Ücretleri Nasıl Hesaplanır?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Ücretler Google Maps gerçek sürüş mesafesi ve seçilen araç tipine göre sipariş öncesinde şeffaf olarak hesaplanır: Zarf/Evrak moto kurye 85 TL taban + 16 TL/km (min. 110 TL), Küçük Koli 115 TL taban + 19 TL/km (min. 145 TL), Kapalı Panelvan Kurye ise 360 TL taban + 38 TL/km (min. 450 TL) tarifesiyle çalışır. Dilerseniz Kuryelerden Teklif Al (İhale) seçeneğiyle en yakın 3 kuryeden rekabetçi fiyat teklifi toplayabilirsiniz."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Gönderi Teslimat Güvenliği (PIN/QR) Nasıl Sağlanır?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "ULAX havuzundaki tüm kuryeler ehliyet, araç ruhsatı, adli sicil kaydı ve P1/K1 yetki belgesi kontrolünden geçerek onaylanır. Her gönderi için sistem tarafından tek kullanımlık 4 haneli Teslimat Onay PIN kodu üretilir; kurye bu kodu alıcıdan doğrulamadan teslimatı tamamlayamaz. Gönderi boyunca canlı GPS konumu ve paylaşılabilir takip bağlantısı aktif kalır."
+            }
+          }
+        ]
+      }
+    </script>
   </head>
   <body class="bg-slate-50 text-slate-900 antialiased selection:bg-blue-700 selection:text-white">
     <div id="root"></div>

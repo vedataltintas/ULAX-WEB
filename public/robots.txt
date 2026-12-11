@@ -1,0 +1,8 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /courier-panel
+Disallow: /profile
+Disallow: /active-order
+
+Sitemap: https://ulax.com.tr/sitemap.xml
